@@ -590,7 +590,10 @@ func announce_event(text: String, color: Color) -> void:
 func _on_rank_revealed(rank: String, new_best: bool) -> void:
 	if state != State.RESULTS:
 		return
-	var c := Menu.rank_color(rank)
+	# In a mode without ranks nothing lands, so only a new best is marked.
+	if rank == "" and not new_best:
+		return
+	var c := Menu.rank_color(rank) if rank != "" else mode.color
 	Juice.instance.shock(c, 1.0)
 	Fx.instance.ring(FLOOR_CENTER, c, 8.0, 0.7, Vector3.UP)
 	dome.boost = maxf(dome.boost, 0.7)

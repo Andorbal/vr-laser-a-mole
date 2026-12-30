@@ -190,6 +190,21 @@ func _run() -> void:
 	_aim(Vector3(0.0, 0.42, -1.0))
 	await _wait(0.8)
 	await _shot("fireworks")
+	# Zen results: no rank letter.
+	game.go_to_menu()
+	game.start_mode(game.modes[2])
+	await _wait(3.0)
+	_aim(Vector3(0.0, -0.05, -1.0))
+	game.score = 12340
+	game.whacked = 38
+	game.spawned = 41
+	game.shots = 52
+	game.shots_hit = 38
+	game.best_streak = 14
+	game.pause()
+	game.quit_run()
+	await _wait(2.8)
+	await _shot("results_zen")
 	get_tree().quit()
 
 

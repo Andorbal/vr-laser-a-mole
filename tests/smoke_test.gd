@@ -122,6 +122,8 @@ func _run() -> void:
 	# fresh save the first score is a new best, which earns fireworks.
 	await _wait_game_time(3.2)
 	_check(_ranks_revealed == 1, "results ceremony reveals the rank")
+	var rank_label := (main.get_node("Menu") as Menu)._result_rank
+	_check(rank_label.visible and rank_label.text.length() == 1, "blitz results show a rank letter ('%s')" % rank_label.text)
 	_check(_fireworks_at_reveal > 0, "a new best launches fireworks")
 	_check(is_equal_approx(Engine.time_scale, 1.0), "time runs normally on the results screen")
 	await _shot("09b_results_done")
@@ -151,10 +153,17 @@ func _run() -> void:
 	await _frames(3)
 	var zen_score := game.score
 	_check(zen_score > 0, "the zen run has a score to save")
+	_fireworks_at_reveal = 0
+	var reveals_before := _ranks_revealed
 	await _shoot_button("FINISH")
 	_check(game.state == GameManager.State.RESULTS, "FINISH ends a zen run on the results screen")
 	_check(Save.best_score("zen") == zen_score, "a finished zen run saves its score")
 	await _wait_game_time(3.2)
+	# Zen is not graded: no rank letter, but a new best is still celebrated.
+	_check(game.mode.rank_for(1000000) == "", "zen has no rank, whatever the score")
+	_check(not (main.get_node("Menu") as Menu)._result_rank.visible, "zen results show no rank letter")
+	_check(_ranks_revealed == reveals_before + 1, "the zen results ceremony still finishes")
+	_check(_fireworks_at_reveal > 0, "a new zen best still launches fireworks")
 	await _shot("12_zen_results")
 	await _shoot_button("MENU")
 	_check(game.state == GameManager.State.MENU, "MENU returns from zen results")

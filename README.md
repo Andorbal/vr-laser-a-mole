@@ -35,13 +35,15 @@ duck back in.
   life, and so does shooting a bomb. Medic bots give one back. It keeps
   getting faster until you drop.
 * **Zen**: no timer and no lives, at a relaxed pace with the whole dome
-  active. Pause and choose *Finish* to end the run and save your score.
+  active. Pause and choose *Finish* to end the run and save your score. Zen
+  is never graded: its results show no rank.
 
 Pausing a Blitz or Survival run offers *Quit run* instead, which abandons the
 run without saving a score.
 
-Results show your score, rank (S–E), how many bots you whacked out of how many
-appeared, accuracy, and your best combo. Best scores are saved per mode.
+Results show your score, rank (S–E, Blitz and Survival only), how many bots
+you whacked out of how many appeared, accuracy, and your best combo. Best
+scores are saved per mode.
 
 ### Options
 

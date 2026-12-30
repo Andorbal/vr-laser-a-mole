@@ -10,12 +10,15 @@ signal menu_requested
 signal resume_requested
 signal quit_run_requested ## QUIT RUN / FINISH on the pause menu.
 signal quit_requested ## QUIT on the main menu, after confirming.
-signal rank_revealed(rank: String, new_best: bool) ## The rank letter has landed.
+## The results ceremony reached its last beat: the rank letter has landed.
+## [param rank] is "" in a mode without ranks.
+signal rank_revealed(rank: String, new_best: bool)
 
 const BUTTON_DIST := 2.5
 const SIDE_ANGLE := 0.9
 const SIDE_DIST := 2.15
 const PANEL_ALPHA := 0.88
+const RESULT_SCORE_X := -0.12 ## Score sits left of centre to leave room for the rank.
 # Results ceremony timeline, in seconds after the panel appears.
 const ROLL_AT := 0.4 ## The score starts counting up...
 const ROLL_TIME := 1.1 ## ...and takes this long.
@@ -223,10 +226,10 @@ func _build_results() -> void:
 	_results_root = root
 	_panel(root, Vector2(1.7, 1.0), Palette.CYAN, 0.96)
 	_result_title = _label(root, "TIME UP!", 96, GameFonts.title(), Palette.CYAN, Vector3(0.0, 0.36, 0.005))
-	_result_score = _label(root, "0", 220, GameFonts.title(), Color.WHITE, Vector3(-0.12, 0.1, 0.005))
+	_result_score = _label(root, "0", 220, GameFonts.title(), Color.WHITE, Vector3(RESULT_SCORE_X, 0.1, 0.005))
 	_result_score.outline_size = 30
 	_result_score.outline_modulate = Color(0.0, 0.6, 1.0, 0.6)
-	_result_best = _label(root, "", 52, GameFonts.display(), Palette.GOLD, Vector3(-0.12, -0.1, 0.005))
+	_result_best = _label(root, "", 52, GameFonts.display(), Palette.GOLD, Vector3(RESULT_SCORE_X, -0.1, 0.005))
 	_result_stats = _label(root, "", 44, GameFonts.body(), Color(0.9, 0.9, 1.0), Vector3(0.0, -0.33, 0.005))
 	_result_rank = _label(root, "S", 300, GameFonts.title(), Palette.GOLD, Vector3(0.62, 0.06, 0.005))
 	_result_rank.outline_size = 40
@@ -385,6 +388,10 @@ func show_results(yaw: float, title: String, mode: GameMode, score: int, new_bes
 	_result_stats.text = stats
 	var rank := mode.rank_for(score)
 	_result_rank.text = rank
+	# Without a rank the score takes the middle of the panel.
+	var score_x := RESULT_SCORE_X if rank != "" else 0.0
+	_result_score.position.x = score_x
+	_result_best.position.x = score_x
 	# Everything below is revealed step by step in _update_results.
 	_res_t = 0.0
 	_res_score = score
@@ -458,8 +465,12 @@ func _update_results(delta: float) -> void:
 	_result_stats.modulate = Color(0.9, 0.9, 1.0, clampf((_res_t - STATS_AT) / 0.3, 0.0, 1.0))
 
 	var r := (_res_t - RANK_AT) / RANK_SLAM
-	if r < 0.0:
+	if r < 0.0 or _res_rank == "":
 		_result_rank.visible = false
+		# No rank to slam down: the ceremony still ends on the same beat.
+		if r >= 0.0 and not _res_rank_done:
+			_res_rank_done = true
+			rank_revealed.emit("", _new_best)
 		return
 	_result_rank.visible = true
 	var rs := 1.0

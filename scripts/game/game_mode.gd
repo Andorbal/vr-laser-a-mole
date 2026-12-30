@@ -62,8 +62,12 @@ func intensity_at(elapsed: float) -> float:
 	return k
 
 
-## Rank letter for a finished run.
+## Rank letter for a finished run, or "" for a mode that is not graded. An
+## endless run (Zen) scores higher the longer it lasts, so a grade would only
+## measure how long someone felt like playing.
 func rank_for(score: int) -> String:
+	if is_endless():
+		return ""
 	var thresholds: Array[int] = [55000, 35000, 20000, 10000, 4000]
 	if id == "survival":
 		thresholds = [80000, 45000, 22000, 10000, 4000]

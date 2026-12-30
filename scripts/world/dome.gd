@@ -118,7 +118,7 @@ func ripple(world_point: Vector3, color: Color, strength := 1.0) -> void:
 	var local := global_transform.affine_inverse() * world_point
 	var lin := color.srgb_to_linear()
 	_ripples[_ripple_index] = Vector4(local.x, local.y, local.z, now)
-	_ripple_colors[_ripple_index] = Vector4(lin.r, lin.g, lin.b, strength)
+	_ripple_colors[_ripple_index] = Vector4(lin.r, lin.g, lin.b, strength * Juice.flash_scale())
 	_ripple_index = (_ripple_index + 1) % _ripple_slots
 	_strut_mat.set_shader_parameter("ripples", _ripples)
 	_strut_mat.set_shader_parameter("ripple_colors", _ripple_colors)
@@ -149,8 +149,9 @@ func _process(delta: float) -> void:
 	_sweep_sound_cooldown -= delta
 	for h in hatches:
 		_update_hatch(h, delta)
-	_strut_mat.set_shader_parameter("boost", boost)
-	_strut_mat.set_shader_parameter("danger", danger)
+	var flash := Juice.flash_scale()
+	_strut_mat.set_shader_parameter("boost", boost * flash)
+	_strut_mat.set_shader_parameter("danger", danger * flash)
 	_strut_mat.set_shader_parameter("now", now)
 	_core_mat.set_shader_parameter("boost", boost)
 	if _shield_mat:

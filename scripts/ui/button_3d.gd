@@ -19,7 +19,12 @@ var _appear_delay := 0.0
 func _init(text: String, sub_text: String, p_size: Vector2, p_color: Color, font_size := 72) -> void:
 	size = p_size
 	color = p_color
-	_panel = Mat.add_mesh(self, Mat.quad(p_size), Mat.shader_material("res://shaders/panel.gdshader", {"fill_alpha": 0.88}))
+	var mat := Mat.shader_material("res://shaders/panel.gdshader", {"fill_alpha": 0.88})
+	# Always drawn after a backing panel (priority 0) that the button sits on.
+	# Sorting two see-through surfaces by distance alone gets it wrong for
+	# buttons below eye level, which then look dimmed.
+	mat.render_priority = 1
+	_panel = Mat.add_mesh(self, Mat.quad(p_size), mat)
 	_panel.set_instance_shader_parameter("panel_color", p_color)
 	_panel.set_instance_shader_parameter("panel_size", p_size)
 	label = GameFonts.make_label(text, font_size, GameFonts.display())

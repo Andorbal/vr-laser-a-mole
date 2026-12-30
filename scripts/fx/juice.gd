@@ -17,11 +17,12 @@ static var instance: Juice
 const HEAT_RISE := 2.5 ## Per second, when the combo grows.
 const HEAT_FALL := 1.6 ## Per second, when it breaks.
 const MIN_TIME_SCALE := 0.05
+const REDUCED_FLASH := 0.4 ## Brightness of big flashes with "reduced flashes" on.
 const SLOW_AUDIO_SPEED := 0.72 ## Playback speed at the bottom of an audible slow-mo.
 
 var heat := 0.0
 var heat_target := 0.0
-var enabled := true ## Turn off to disable hit-stop (e.g. as a comfort option).
+var enabled := true ## Code switch for hit-stop. Players use Save.slow_motion.
 
 var _stop_left := 0.0
 var _stop_total := 0.0
@@ -41,6 +42,13 @@ func _exit_tree() -> void:
 		instance = null
 
 
+## Brightness multiplier for the flashes that fill the view (shockwaves,
+## rings, explosion and firework flashes, the dome's red alarm). Below 1 when
+## the player has turned on the "reduced flashes" comfort option.
+static func flash_scale() -> float:
+	return REDUCED_FLASH if Save.reduced_flashes else 1.0
+
+
 ## Converts a frame delta back to real seconds, ignoring hit-stop. Use it for
 ## anything the player's hands drive directly (trigger cooldowns, haptics).
 static func real_delta(delta: float) -> float:
@@ -50,7 +58,7 @@ static func real_delta(delta: float) -> float:
 ## Slows time to [param time_scale] for [param seconds] of real time, easing
 ## back to full speed at the end. With [param audio] the sound bends down too.
 func hitstop(time_scale: float, seconds: float, audio := false) -> void:
-	if not enabled or seconds <= 0.0:
+	if not enabled or not Save.slow_motion or seconds <= 0.0:
 		return
 	var scale := clampf(time_scale, MIN_TIME_SCALE, 1.0)
 	# A hit-stop already running only gets replaced by a stronger one.
@@ -66,6 +74,7 @@ func hitstop(time_scale: float, seconds: float, audio := false) -> void:
 
 ## Sends a shockwave across the floor. [param strength] is 0..1+.
 func shock(color: Color, strength := 1.0) -> void:
+	strength *= flash_scale()
 	_shock_age = 0.0
 	RenderingServer.global_shader_parameter_set(&"shock_color", Color(color.r, color.g, color.b, strength))
 	RenderingServer.global_shader_parameter_set(&"shock_age", 0.0)

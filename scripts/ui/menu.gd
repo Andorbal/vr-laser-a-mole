@@ -1,14 +1,15 @@
 class_name Menu
 extends Node3D
-## All 3D menus: title screen, results and pause. Everything is shot with the
-## lasers, like the bots.
+## All 3D menus: title screen, results, pause and options. Everything is shot
+## with the lasers, like the bots.
 
 signal mode_chosen(mode: GameMode)
 signal recenter_requested
-signal music_toggled
 signal play_again_requested
 signal menu_requested
 signal resume_requested
+signal quit_run_requested ## QUIT RUN / FINISH on the pause menu.
+signal quit_requested ## QUIT on the main menu, after confirming.
 signal rank_revealed(rank: String, new_best: bool) ## The rank letter has landed.
 
 const BUTTON_DIST := 2.5
@@ -22,13 +23,23 @@ const STATS_AT := 1.7
 const RANK_AT := 2.1
 const RANK_SLAM := 0.16 ## How long the rank letter takes to slam down.
 const TALLY_INTERVAL := 0.055
+const VOLUME_STEP := 0.1
+const QUIT_CONFIRM_TIME := 3.0 ## Seconds the QUIT button stays armed.
 
 var _modes: Array[GameMode] = []
 var _main: Node3D
 var _results: Node3D
 var _pause: Node3D
+var _options: Node3D
+var _options_return: Node3D ## The menu OPTIONS was opened from.
 var _mode_buttons: Array[Button3D] = []
-var _music_button: Button3D
+var _quit_button: Button3D
+var _quit_armed := 0.0
+var _pause_quit: Button3D
+var _music_row: VolumeRow
+var _sfx_row: VolumeRow
+var _slow_button: Button3D
+var _flash_button: Button3D
 var _title: Label3D
 var _bestiary: Array[BotModel] = []
 var _result_title: Label3D
@@ -50,6 +61,26 @@ var _res_punch := 0.0
 var _res_tally := 0.0
 
 
+## One volume setting on the options panel: label, - and + buttons, a
+## percentage and a level bar.
+class VolumeRow:
+	var down: Button3D
+	var up: Button3D
+	var value: Label3D
+	var bar: MeshInstance3D
+	var bar_x := 0.0
+	var bar_width := 0.0
+
+	func show_volume(volume: float) -> void:
+		value.text = "%d%%" % roundi(volume * 100.0) if volume > 0.0 else "OFF"
+		down.enabled = volume > 0.0
+		up.enabled = volume < 1.0
+		bar.visible = volume > 0.0
+		bar.scale.x = maxf(volume, 0.001)
+		# Keep the bar's left end fixed as it shrinks.
+		bar.position.x = bar_x - bar_width * 0.5 * (1.0 - volume)
+
+
 func build(modes: Array[GameMode]) -> void:
 	_modes = modes
 	_main = Node3D.new()
@@ -61,9 +92,13 @@ func build(modes: Array[GameMode]) -> void:
 	_pause = Node3D.new()
 	_pause.name = "Pause"
 	add_child(_pause)
+	_options = Node3D.new()
+	_options.name = "Options"
+	add_child(_options)
 	_build_main()
 	_build_results()
 	_build_pause()
+	_build_options()
 	show_main()
 
 
@@ -128,11 +163,12 @@ func _build_main() -> void:
 		_mode_buttons.append(b)
 	refresh_bests()
 
-	var recenter := _button(_main, "RECENTER", "", Vector2(0.5, 0.15), Palette.PURPLE, Vector3(-0.4, 0.98, -BUTTON_DIST + 0.1), 40)
+	var recenter := _button(_main, "RECENTER", "", Vector2(0.5, 0.15), Palette.PURPLE, Vector3(-0.56, 0.98, -BUTTON_DIST + 0.1), 40)
 	recenter.pressed.connect(func(_b: Button3D) -> void: recenter_requested.emit())
-	_music_button = _button(_main, "MUSIC: ON", "", Vector2(0.5, 0.15), Palette.PURPLE, Vector3(0.4, 0.98, -BUTTON_DIST + 0.1), 40)
-	_music_button.pressed.connect(func(_b: Button3D) -> void: music_toggled.emit())
-	set_music_label(Save.music_enabled)
+	var options := _button(_main, "OPTIONS", "", Vector2(0.5, 0.15), Palette.PURPLE, Vector3(0.0, 0.98, -BUTTON_DIST + 0.1), 40)
+	options.pressed.connect(func(_b: Button3D) -> void: show_options())
+	_quit_button = _button(_main, "QUIT", "", Vector2(0.5, 0.15), Palette.RED, Vector3(0.56, 0.98, -BUTTON_DIST + 0.1), 40)
+	_quit_button.pressed.connect(_on_quit_pressed)
 
 	_build_bestiary()
 	_build_instructions()
@@ -206,10 +242,105 @@ func _build_pause() -> void:
 	_pause.add_child(root)
 	_panel(root, Vector2(1.1, 0.42), Palette.PURPLE, PANEL_ALPHA)
 	_label(root, "PAUSED", 120, GameFonts.title(), Color.WHITE, Vector3(0.0, 0.04, 0.005))
-	var resume := _button(_pause, "RESUME", "", Vector2(0.5, 0.17), Palette.GREEN, Vector3(-0.3, 1.1, -2.1), 48)
+	var resume := _button(_pause, "RESUME", "", Vector2(0.5, 0.17), Palette.GREEN, Vector3(-0.56, 1.1, -2.1), 48)
 	resume.pressed.connect(func(_b: Button3D) -> void: resume_requested.emit())
-	var quit := _button(_pause, "QUIT RUN", "", Vector2(0.5, 0.17), Palette.RED, Vector3(0.3, 1.1, -2.1), 48)
-	quit.pressed.connect(func(_b: Button3D) -> void: menu_requested.emit())
+	var options := _button(_pause, "OPTIONS", "", Vector2(0.5, 0.17), Palette.PURPLE, Vector3(0.0, 1.1, -2.1), 48)
+	options.pressed.connect(func(_b: Button3D) -> void: show_options())
+	_pause_quit = _button(_pause, "QUIT RUN", "", Vector2(0.5, 0.17), Palette.RED, Vector3(0.56, 1.1, -2.1), 48)
+	_pause_quit.pressed.connect(func(_b: Button3D) -> void: quit_run_requested.emit())
+
+
+## Volume and comfort settings. Opened from the main menu or the pause menu;
+## BACK returns to whichever it was. Every change is saved at once.
+func _build_options() -> void:
+	var root := Node3D.new()
+	_face_player(root, Vector3(0.0, 1.5, -2.3))
+	_options.add_child(root)
+	_panel(root, Vector2(1.5, 1.08), Palette.PURPLE, 0.93)
+	_label(root, "OPTIONS", 96, GameFonts.title(), Color.WHITE, Vector3(0.0, 0.41, 0.005))
+	_music_row = _volume_row(root, "MUSIC", "Music", 0.2, Palette.CYAN,
+			func(dir: int) -> void: Save.set_music_volume(_step_volume(Save.music_volume, dir)))
+	_sfx_row = _volume_row(root, "EFFECTS", "Sfx", 0.01, Palette.MAGENTA,
+			func(dir: int) -> void: Save.set_sfx_volume(_step_volume(Save.sfx_volume, dir)))
+
+	_label(root, "COMFORT", 40, GameFonts.display(), Palette.GOLD, Vector3(0.0, -0.14, 0.005))
+	_slow_button = _panel_button(root, "SlowMotion", "", Vector2(0.66, 0.15), Palette.GOLD, Vector3(-0.35, -0.26, 0.01), 36)
+	_slow_button.pressed.connect(func(_b: Button3D) -> void:
+		Save.set_slow_motion(not Save.slow_motion)
+		_refresh_options())
+	_flash_button = _panel_button(root, "Flashes", "", Vector2(0.66, 0.15), Palette.GOLD, Vector3(0.35, -0.26, 0.01), 36)
+	_flash_button.pressed.connect(func(_b: Button3D) -> void:
+		Save.set_reduced_flashes(not Save.reduced_flashes)
+		_refresh_options())
+
+	var back := _panel_button(root, "Back", "BACK", Vector2(0.5, 0.15), Palette.GREEN, Vector3(0.0, -0.43, 0.01), 44)
+	back.pressed.connect(func(_b: Button3D) -> void: _close_options())
+	_refresh_options()
+
+
+## A button that sits on a panel (placed in the panel's own space, unlike
+## _button, which turns each button toward the player).
+func _panel_button(root: Node3D, node_name: String, text: String, size: Vector2, color: Color, pos: Vector3, font_size: int) -> Button3D:
+	var b := Button3D.new(text, "", size, color, font_size)
+	b.name = node_name
+	b.position = pos
+	root.add_child(b)
+	return b
+
+
+func _volume_row(root: Node3D, text: String, node_name: String, y: float, color: Color, change: Callable) -> VolumeRow:
+	var row := VolumeRow.new()
+	_label(root, text, 52, GameFonts.display(), Color(0.9, 0.9, 1.0), Vector3(-0.47, y, 0.005))
+	row.down = _panel_button(root, node_name + "Down", "-", Vector2(0.2, 0.15), color, Vector3(-0.12, y, 0.01), 64)
+	row.down.pressed.connect(func(_b: Button3D) -> void:
+		change.call(-1)
+		_refresh_options())
+	row.up = _panel_button(root, node_name + "Up", "+", Vector2(0.2, 0.15), color, Vector3(0.56, y, 0.01), 64)
+	row.up.pressed.connect(func(_b: Button3D) -> void:
+		change.call(1)
+		_refresh_options())
+	row.bar_x = 0.22
+	row.bar_width = 0.36
+	row.value = _label(root, "", 52, GameFonts.display(), Color.WHITE, Vector3(row.bar_x, y + 0.015, 0.005))
+	Mat.add_mesh(root, Mat.box(Vector3(row.bar_width, 0.012, 0.002)), Mat.neon(color.darkened(0.7), 0.6), Vector3(row.bar_x, y - 0.05, 0.004))
+	row.bar = Mat.add_mesh(root, Mat.box(Vector3(row.bar_width, 0.014, 0.004)), Mat.neon(color, 2.5), Vector3(row.bar_x, y - 0.05, 0.005))
+	return row
+
+
+static func _step_volume(volume: float, dir: int) -> float:
+	return clampf(snappedf(volume + VOLUME_STEP * float(dir), VOLUME_STEP), 0.0, 1.0)
+
+
+func _refresh_options() -> void:
+	_music_row.show_volume(Save.music_volume)
+	_sfx_row.show_volume(Save.sfx_volume)
+	_slow_button.set_text("SLOW MOTION: %s" % ("ON" if Save.slow_motion else "OFF"))
+	_flash_button.set_text("FLASHES: %s" % ("REDUCED" if Save.reduced_flashes else "FULL"))
+
+
+func show_options() -> void:
+	_options_return = _pause if _pause.visible else _main
+	_refresh_options()
+	_show_only(_options)
+
+
+func _close_options() -> void:
+	_show_only(_options_return if _options_return else _main)
+
+
+## QUIT has to be shot twice, so a stray laser cannot close the game.
+func _on_quit_pressed(_b: Button3D) -> void:
+	if _quit_armed > 0.0:
+		_disarm_quit()
+		quit_requested.emit()
+		return
+	_quit_armed = QUIT_CONFIRM_TIME
+	_quit_button.set_text("SURE?")
+
+
+func _disarm_quit() -> void:
+	_quit_armed = 0.0
+	_quit_button.set_text("QUIT")
 
 
 func refresh_bests() -> void:
@@ -220,9 +351,6 @@ func refresh_bests() -> void:
 		_mode_buttons[i].set_text(m.title, "%s\n%s" % [m.subtitle, best_text])
 
 
-func set_music_label(on: bool) -> void:
-	_music_button.set_text("MUSIC: ON" if on else "MUSIC: OFF")
-
 
 ## Turns the whole menu to face [param yaw] (so results appear where the player looks).
 func face_yaw(yaw: float) -> void:
@@ -231,19 +359,18 @@ func face_yaw(yaw: float) -> void:
 
 func show_main() -> void:
 	face_yaw(0.0)
-	_set_group(_main, true)
-	_set_group(_results, false)
-	_set_group(_pause, false)
-	_pop_buttons(_main)
+	_disarm_quit()
+	_show_only(_main)
 	refresh_bests()
 
 
-func show_pause(yaw: float) -> void:
+## [param finish]: the run can only end from here (Zen), so the last button
+## finishes it and keeps the score instead of abandoning it.
+func show_pause(yaw: float, finish := false) -> void:
 	face_yaw(yaw)
-	_set_group(_main, false)
-	_set_group(_results, false)
-	_set_group(_pause, true)
-	_pop_buttons(_pause)
+	_pause_quit.set_text("FINISH" if finish else "QUIT RUN")
+	_pause_quit.color = Palette.GOLD if finish else Palette.RED
+	_show_only(_pause)
 
 
 func show_results(yaw: float, title: String, mode: GameMode, score: int, new_best: bool, stats: String) -> void:
@@ -268,17 +395,20 @@ func show_results(yaw: float, title: String, mode: GameMode, score: int, new_bes
 	_res_rank_done = false
 	_res_punch = 0.0
 	_res_tally = 0.0
-	_set_group(_main, false)
-	_set_group(_results, true)
-	_set_group(_pause, false)
-	_pop_buttons(_results)
+	_show_only(_results)
 	_update_results(0.0)
 
 
 func hide_all() -> void:
-	_set_group(_main, false)
-	_set_group(_results, false)
-	_set_group(_pause, false)
+	_show_only(null)
+
+
+## Shows one menu (or none) and replays its buttons' pop-in.
+func _show_only(group: Node3D) -> void:
+	for g: Node3D in [_main, _results, _pause, _options]:
+		_set_group(g, g == group)
+	if group:
+		_pop_buttons(group)
 
 
 func _set_group(group: Node3D, on: bool) -> void:
@@ -382,6 +512,10 @@ static func format_score(n: int) -> String:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if _quit_armed > 0.0:
+		_quit_armed -= delta
+		if _quit_armed <= 0.0:
+			_disarm_quit()
 	if _main.visible:
 		var glow := 0.65 + 0.2 * sin(_t * 2.2) + 0.1 * sin(_t * 7.3)
 		_title.outline_modulate = Color(1.0, 0.1, 0.7, glow)

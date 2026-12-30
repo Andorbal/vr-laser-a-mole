@@ -33,6 +33,7 @@ var counter := ErrorCounter.new()
 var _summary: PackedStringArray = []
 var _ranks_revealed := 0
 var _fireworks_at_reveal := 0
+var _quits := 0
 
 
 func _ready() -> void:
@@ -57,6 +58,17 @@ func _run() -> void:
 		_ranks_revealed += 1
 		_fireworks_at_reveal = game._fireworks_left)
 	_check(not player.xr_active, "desktop fallback active without a headset")
+
+	# A save from before the volume setting stored music as on/off.
+	var old_save := ConfigFile.new()
+	old_save.set_value("settings", "music", false)
+	old_save.set_value("best", "blitz", 1234)
+	old_save.save(Save.TEST_PATH)
+	Save._load(Save.TEST_PATH)
+	_check(is_zero_approx(Save.music_volume) and not Save.music_enabled, "an old save with music off loads as volume 0")
+	_check(Save.best_score("blitz") == 1234, "an old save keeps its best scores")
+	Save.use_test_profile()
+	_check(is_equal_approx(Save.music_volume, 1.0) and Save.best_score("blitz") == 0, "the test profile starts clean")
 	await _frames(45)
 	await _shot("01_menu_front")
 	await _look_at_dir(Dome.dir_from(deg_to_rad(-6.0), deg_to_rad(-56.0)))
@@ -68,12 +80,9 @@ func _run() -> void:
 	await _wait_game_time(4.0)
 	_check(game.active_bot_count() > 0, "attract mode spawns bots")
 
-	# Toggle music twice via the real buttons.
-	await _shoot_button("MUSIC: ON")
-	_check(not Save.music_enabled, "music button turns music off")
-	await _shoot_button("MUSIC: OFF")
-	_check(Save.music_enabled, "music button turns music back on")
 	await _shoot_button("RECENTER")
+	await _options_checks()
+	await _quit_checks()
 
 	# --- Blitz -------------------------------------------------------------
 	await _shoot_button("BLITZ")
@@ -88,6 +97,13 @@ func _run() -> void:
 	var paused_score := game.score
 	await _wait_game_time(1.0)
 	_check(game.score == paused_score, "nothing scores while paused")
+	_check(_find_button("QUIT RUN") != null, "a timed run offers QUIT RUN, not FINISH")
+	await _shoot_button("OPTIONS")
+	_check(_find_button("MusicDown") != null, "OPTIONS opens from the pause menu")
+	await _shot("05b_pause_options")
+	await _shoot_button("BACK")
+	_check(_find_button("RESUME") != null, "BACK returns to the pause menu")
+	_check(game.state == GameManager.State.PAUSED, "still paused after visiting options")
 	await _shoot_button("RESUME")
 	_check(game.state == GameManager.State.PLAYING, "RESUME button resumes")
 	await _hunt(28.0, "06_blitz_mid")
@@ -129,10 +145,32 @@ func _run() -> void:
 	_check(game.state == GameManager.State.PLAYING, "zen never ends on its own")
 	_summary.append("ZEN: score %d, whacked %d/%d" % [game.score, game.whacked, game.spawned])
 	await _juice_checks()
+	# Zen can only end from the pause menu, and that has to save the score.
+	_check(Save.best_score("zen") == 0, "zen has no best score yet")
+	game.pause()
+	await _frames(3)
+	var zen_score := game.score
+	_check(zen_score > 0, "the zen run has a score to save")
+	await _shoot_button("FINISH")
+	_check(game.state == GameManager.State.RESULTS, "FINISH ends a zen run on the results screen")
+	_check(Save.best_score("zen") == zen_score, "a finished zen run saves its score")
+	await _wait_game_time(3.2)
+	await _shot("12_zen_results")
+	await _shoot_button("MENU")
+	_check(game.state == GameManager.State.MENU, "MENU returns from zen results")
+	var zen_button := _find_button("ZEN")
+	_check(zen_button != null and zen_button.sub_label.text.contains("BEST"), "the ZEN button shows its best score")
+
+	# Quitting a timed run abandons it: no results, no score saved.
+	await _shoot_button("BLITZ")
+	await _wait_game_time(2.6)
+	var blitz_best := Save.best_score("blitz")
+	game.score = blitz_best + 1000
 	game.pause()
 	await _frames(3)
 	await _shoot_button("QUIT RUN")
 	_check(game.state == GameManager.State.MENU, "QUIT RUN returns to menu")
+	_check(Save.best_score("blitz") == blitz_best, "an abandoned run does not save its score")
 
 	await _frames(10)
 	_check(is_equal_approx(Engine.time_scale, 1.0), "time scale is back to 1 at the end")
@@ -150,6 +188,82 @@ var _failed := false
 
 ## Game feel: things the aimbot never does on its own (missing, hitting a
 ## combo step on cue, shooting a bomb), checked through their side effects.
+## Options panel: volumes, comfort toggles, and that they are saved.
+func _options_checks() -> void:
+	var music_bus := AudioServer.get_bus_index(&"Music")
+	var sfx_bus := AudioServer.get_bus_index(&"SFX")
+	var music_db := AudioServer.get_bus_volume_db(music_bus)
+	var sfx_db := AudioServer.get_bus_volume_db(sfx_bus)
+	await _shoot_button("OPTIONS")
+	_check(_find_button("BACK") != null and _find_button("RECENTER") == null, "OPTIONS replaces the main menu")
+	await _shot("03b_options")
+
+	await _shoot_button("MusicDown")
+	await _shoot_button("MusicDown")
+	_check(is_equal_approx(Save.music_volume, 0.8), "music volume steps down (now %.2f)" % Save.music_volume)
+	_check(AudioServer.get_bus_volume_db(music_bus) < music_db - 1.0, "the music bus gets quieter")
+	await _shoot_button("SfxDown")
+	_check(is_equal_approx(Save.sfx_volume, 0.9), "effects volume steps down (now %.2f)" % Save.sfx_volume)
+	_check(AudioServer.get_bus_volume_db(sfx_bus) < sfx_db - 0.5, "the effects bus gets quieter")
+
+	# All the way down turns the music off; one step up brings it back.
+	for i in 8:
+		await _shoot_button("MusicDown")
+	_check(not Save.music_enabled, "music volume 0 turns the music off")
+	_check(not (_find_button("MusicDown", true) as Button3D).enabled, "the - button is disabled at 0")
+	await _shoot_button("MusicUp")
+	await _frames(5)
+	_check(Save.music_enabled and is_equal_approx(Save.music_volume, 0.1), "one step up turns the music back on")
+
+	await _shoot_button("SlowMotion")
+	_check(not Save.slow_motion, "SLOW MOTION toggles off")
+	Juice.instance.hitstop(0.2, 0.3)
+	_check(is_equal_approx(Engine.time_scale, 1.0), "no hit-stop while slow motion is off")
+	await _shoot_button("Flashes")
+	_check(Save.reduced_flashes and Juice.flash_scale() < 1.0, "FLASHES toggles to reduced")
+
+	# Everything above must be on disk already.
+	var cfg := ConfigFile.new()
+	_check(cfg.load(Save.TEST_PATH) == OK, "the settings file was written")
+	_check(is_equal_approx(float(cfg.get_value("settings", "music_volume", -1.0)), 0.1), "music volume is saved")
+	_check(is_equal_approx(float(cfg.get_value("settings", "sfx_volume", -1.0)), 0.9), "effects volume is saved")
+	_check(cfg.get_value("settings", "slow_motion", true) == false, "slow motion is saved")
+	_check(cfg.get_value("settings", "reduced_flashes", false) == true, "reduced flashes is saved")
+
+	# Put everything back for the rest of the run.
+	await _shoot_button("SlowMotion")
+	await _shoot_button("Flashes")
+	await _shoot_button("SfxUp")
+	for i in 9:
+		await _shoot_button("MusicUp")
+	_check(Save.slow_motion and not Save.reduced_flashes, "comfort toggles switch back")
+	_check(is_equal_approx(Save.music_volume, 1.0) and is_equal_approx(Save.sfx_volume, 1.0), "volumes step back up to full")
+	_check(not (_find_button("MusicUp", true) as Button3D).enabled, "the + button is disabled at 100%")
+	_check(is_equal_approx(AudioServer.get_bus_volume_db(music_bus), music_db), "the music bus is back at its full level")
+	Juice.instance.hitstop(0.2, 0.3)
+	_check(Engine.time_scale < 0.5, "hit-stop works again with slow motion on")
+	Juice.instance.reset()
+	await _shoot_button("BACK")
+	_check(_find_button("RECENTER") != null and _find_button("BACK") == null, "BACK returns to the main menu")
+
+
+## QUIT must be shot twice. The real handler would close the test, so it is
+## swapped for a counter; GameManager.quit_game itself is not exercised.
+func _quit_checks() -> void:
+	var menu := main.get_node("Menu") as Menu
+	menu.quit_requested.disconnect(game.quit_game)
+	menu.quit_requested.connect(func() -> void: _quits += 1)
+	await _shoot_button("QUIT")
+	_check(_quits == 0, "the first shot at QUIT does not quit")
+	_check(_find_button("SURE?") != null, "QUIT asks for confirmation")
+	await _wait_game_time(Menu.QUIT_CONFIRM_TIME + 0.4)
+	_check(_find_button("QUIT") != null and _quits == 0, "the confirmation times out")
+	await _shoot_button("QUIT")
+	await _shoot_button("SURE?")
+	_check(_quits == 1, "the second shot quits")
+	_check(_find_button("QUIT") != null, "QUIT is disarmed afterwards")
+
+
 func _juice_checks() -> void:
 	var dome: Dome = main.get_node("Dome")
 	var juice: Juice = main.get_node("Juice")
@@ -270,13 +384,20 @@ func _look_back() -> void:
 	await _frames(4)
 
 
-## Aims at the menu button with this label and shoots it.
+## The visible menu button with this label or node name, or null. Disabled
+## buttons only count with [param include_disabled].
+func _find_button(key: String, include_disabled := false) -> Button3D:
+	for n in main.get_node("Menu").find_children("*", "", true, false):
+		var b := n as Button3D
+		if b and b.is_visible_in_tree() and (b.enabled or include_disabled) and (b.label.text == key or String(b.name) == key):
+			return b
+	return null
+
+
+## Aims at the menu button with this label (or node name) and shoots it.
 func _shoot_button(text: String) -> void:
 	await _frames(2)
-	var target: Button3D = null
-	for n in main.get_node("Menu").find_children("*", "", true, false):
-		if n is Button3D and (n as Button3D).label.text == text and (n as Button3D).is_visible_in_tree():
-			target = n
+	var target := _find_button(text)
 	_check(target != null, "found button '%s'" % text)
 	if target == null:
 		return

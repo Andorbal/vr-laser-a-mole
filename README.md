@@ -24,6 +24,7 @@ duck back in.
 | Pause / resume | Menu button (left), or B / Y | Esc (also releases the mouse) |
 | Menus | Shoot the buttons | Shoot the buttons |
 | Recenter | Shoot **RECENTER**, or hold the Oculus/Meta button | — |
+| Quit | Shoot **QUIT** on the main menu, then **SURE?** | Same, or close the window |
 
 ### Modes
 
@@ -34,10 +35,23 @@ duck back in.
   life, and so does shooting a bomb. Medic bots give one back. It keeps
   getting faster until you drop.
 * **Zen**: no timer and no lives, at a relaxed pace with the whole dome
-  active. Pause and choose *Quit run* to leave.
+  active. Pause and choose *Finish* to end the run and save your score.
+
+Pausing a Blitz or Survival run offers *Quit run* instead, which abandons the
+run without saving a score.
 
 Results show your score, rank (S–E), how many bots you whacked out of how many
 appeared, accuracy, and your best combo. Best scores are saved per mode.
+
+### Options
+
+**OPTIONS** is on both the main menu and the pause menu. Changes apply at once
+and are saved.
+
+* **Music** and **Effects** volume, in steps of 10%. Music at 0 turns it off.
+* **Slow motion** (comfort): turns off the brief slow motion on big hits.
+* **Flashes** (comfort): *Reduced* dims the shockwaves, rings, explosion
+  flashes and the dome's red alarm to 40%.
 
 ### The bots
 
@@ -142,15 +156,18 @@ shield and the explosion lights to keep the frame rate up.
 | Bot wobble, flinch distance | `SPRING_*` in `scripts/actors/bot.gd`, `NEAR_MISS` in `scripts/game/game_manager.gd` |
 | Sounds and music | `tools/generate_audio.py`, then run `python3 tools/generate_audio.py` (needs numpy, and ffmpeg for the music). Without a numpy install, `uv run --no-project --with numpy python3 tools/generate_audio.py shot hit` works too |
 
-Set `Juice.instance.enabled = false` to turn slow motion off entirely.
+Players can turn slow motion off, and dim the big flashes, under **OPTIONS**.
+How dim "reduced" is: `REDUCED_FLASH` in `scripts/fx/juice.gd`.
 
 ## Automated tests
 
 `tests/smoke_test.tscn` plays through the whole game without a headset. It
 shoots the real menu buttons, plays Blitz, Survival and Zen with an
-auto-aiming player, and checks pause/resume. It also stages the moments the
-aimbot never causes by itself (a near miss, a combo step, shooting a bomb, the
-results ceremony) and checks that slow motion always returns to normal speed.
+auto-aiming player, and checks pause/resume, every option, the quit
+confirmation, and that finishing a Zen run saves its score. It also stages the
+moments the aimbot never causes by itself (a near miss, a combo step, shooting
+a bomb, the results ceremony) and checks that slow motion always returns to
+normal speed.
 It exits with code 1 if anything fails or the engine logs an error:
 
 ```sh
@@ -163,6 +180,10 @@ renderer, so don't use `--headless`):
 ```sh
 godot --path . --xr-mode off res://tests/screenshots.tscn --fixed-fps 30 -- --shots=/absolute/output/dir
 ```
+
+Add `--minimized` at the end to keep its window out of your way; the shots
+come out the same. If the script fails it prints why and exits with code 1,
+and it gives up after two minutes instead of leaving a window open.
 
 `tests/xr_check.tscn` runs the game through whatever OpenXR runtime is active
 and reports whether the XR session, head camera and both controllers came up.

@@ -79,7 +79,8 @@ func setup(p_dome: Dome, p_player: PlayerRig, p_menu: Menu, p_announcer: Announc
 	menu.build(modes)
 	menu.mode_chosen.connect(start_mode)
 	menu.recenter_requested.connect(_on_recenter_requested)
-	menu.music_toggled.connect(_on_music_toggled)
+	menu.quit_run_requested.connect(quit_run)
+	menu.quit_requested.connect(quit_game)
 	menu.play_again_requested.connect(func() -> void: start_mode(mode))
 	menu.menu_requested.connect(go_to_menu)
 	menu.resume_requested.connect(resume)
@@ -143,7 +144,7 @@ func pause() -> void:
 	Juice.instance.reset()
 	for b in bots:
 		b.process_mode = Node.PROCESS_MODE_DISABLED
-	menu.show_pause(_player_yaw())
+	menu.show_pause(_player_yaw(), mode.is_endless())
 	Sfx.play(&"ui_select", -6.0, 0.8)
 	Sfx.set_muffled(true)
 
@@ -159,6 +160,25 @@ func resume() -> void:
 	Sfx.play(&"go", -1.0)
 	Sfx.set_muffled(false)
 	Juice.instance.shock(Palette.GREEN, 0.5)
+
+
+## Leaves a paused run. An endless mode (Zen) has no other way to finish, so
+## its run ends properly, with results and a saved score. A timed or lives run
+## is abandoned.
+func quit_run() -> void:
+	if state != State.PAUSED:
+		return
+	if mode.is_endless() and whacked > 0:
+		Sfx.set_muffled(false)
+		state = State.PLAYING
+		end_run("NICE RUN!")
+	else:
+		go_to_menu()
+
+
+func quit_game() -> void:
+	Juice.instance.reset()
+	get_tree().quit()
 
 
 func end_run(title: String) -> void:
@@ -198,10 +218,6 @@ func _on_recenter_requested() -> void:
 	player.recenter()
 	announcer.announce("CENTERED", Palette.PURPLE, 0.8)
 
-
-func _on_music_toggled() -> void:
-	Sfx.set_music_enabled(not Save.music_enabled)
-	menu.set_music_label(Save.music_enabled)
 
 
 # --- Per-frame --------------------------------------------------------------

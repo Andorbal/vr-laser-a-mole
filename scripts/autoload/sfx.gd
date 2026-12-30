@@ -13,7 +13,8 @@ const SOUNDS: Array[StringName] = [
 ]
 const POOL_3D := 20
 const POOL_2D := 8
-const MUSIC_DB := -5.0
+const MUSIC_DB := -5.0 ## Music bus level at full volume.
+const MIN_DB := -60.0
 const MUFFLED_HZ := 650.0
 const OPEN_HZ := 20000.0
 ## Semitone steps of the hit ladder: each hit in a combo plays one note higher.
@@ -64,6 +65,8 @@ func _ready() -> void:
 	_music = AudioStreamPlayer.new()
 	_music.bus = &"Music"
 	add_child(_music)
+	Save.settings_changed.connect(_apply_settings)
+	_apply_settings()
 
 
 func _exit_tree() -> void:
@@ -130,10 +133,11 @@ func duck_music(depth_db := -14.0, hold := 0.25, release := 1.2) -> void:
 		return
 	if _duck_tween:
 		_duck_tween.kill()
+	var base := _music_base_db()
 	_duck_tween = create_tween()
-	_duck_tween.tween_method(_set_music_bus_db, AudioServer.get_bus_volume_db(_music_bus), MUSIC_DB + depth_db, 0.04)
+	_duck_tween.tween_method(_set_music_bus_db, AudioServer.get_bus_volume_db(_music_bus), base + depth_db, 0.04)
 	_duck_tween.tween_interval(hold)
-	_duck_tween.tween_method(_set_music_bus_db, MUSIC_DB + depth_db, MUSIC_DB, release)
+	_duck_tween.tween_method(_set_music_bus_db, base + depth_db, base, release)
 
 
 ## Muffles the music as if heard through a wall (used while paused).
@@ -153,6 +157,38 @@ func set_muffled(on: bool) -> void:
 
 func _set_music_bus_db(db: float) -> void:
 	AudioServer.set_bus_volume_db(_music_bus, db)
+
+
+## Bus level in dB for a 0..1 volume setting. The setting is squared first,
+## because loudness is not linear: this makes each step sound about as big as
+## the last instead of all the change happening near zero.
+static func volume_db(volume: float) -> float:
+	return maxf(linear_to_db(volume * volume), MIN_DB)
+
+
+func _music_base_db() -> float:
+	return MUSIC_DB + volume_db(Save.music_volume)
+
+
+## Applies the volume settings (at startup and whenever one changes).
+func _apply_settings() -> void:
+	var sfx_bus := AudioServer.get_bus_index(&"SFX")
+	if sfx_bus >= 0:
+		AudioServer.set_bus_volume_db(sfx_bus, volume_db(Save.sfx_volume))
+		AudioServer.set_bus_mute(sfx_bus, Save.sfx_volume <= 0.0)
+	if _music_bus >= 0:
+		if _duck_tween:
+			_duck_tween.kill()
+		AudioServer.set_bus_volume_db(_music_bus, _music_base_db())
+	if not Save.music_enabled:
+		if _music_tween:
+			_music_tween.kill()
+		_music.stop()
+	elif not _music.playing and _music_name != &"":
+		# The music was off: pick the current track back up.
+		var track := _music_name
+		_music_name = &""
+		play_music(track)
 
 
 ## Plays a non-positional sound (UI, announcer).
@@ -201,14 +237,3 @@ func play_music(track: StringName) -> void:
 		_music.play())
 	_music_tween.tween_property(_music, "volume_db", 0.0, 0.8)
 
-
-func set_music_enabled(on: bool) -> void:
-	Save.set_music_enabled(on)
-	if on:
-		var track := _music_name
-		_music_name = &""
-		play_music(track if track != &"" else &"music_menu")
-	else:
-		if _music_tween:
-			_music_tween.kill()
-		_music.stop()

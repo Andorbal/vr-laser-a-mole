@@ -47,6 +47,11 @@ static func all() -> Array[GameMode]:
 	return modes
 
 
+## True when nothing ends the run but the player (Zen).
+func is_endless() -> bool:
+	return duration <= 0.0 and lives <= 0
+
+
 ## Difficulty from 0 (gentle) to 1 (frantic); survival keeps creeping past 1.
 func intensity_at(elapsed: float) -> float:
 	if fixed_intensity >= 0.0:

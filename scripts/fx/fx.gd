@@ -427,7 +427,7 @@ func _update_bursts(delta: float) -> void:
 			var s := (0.6 + 2.2 * sqrt(k)) * b.size
 			b.flash.scale = Vector3(s, s, s)
 			var c := b.color
-			c.a = 1.6 * pow(1.0 - k, 1.5)
+			c.a = 1.6 * pow(1.0 - k, 1.5) * Juice.flash_scale()
 			b.flash.set_instance_shader_parameter("tint", c)
 		if b.light:
 			b.light.light_energy = maxf(0.0, 1.0 - b.age / 0.3) * 4.0 * b.size
@@ -455,7 +455,7 @@ func _update_bursts(delta: float) -> void:
 			var sc := (1.5 + 7.0 * sqrt(k)) * f.size
 			f.flash.scale = Vector3(sc, sc, sc)
 			var c := f.color
-			c.a = 1.4 * pow(1.0 - k, 1.5)
+			c.a = 1.4 * pow(1.0 - k, 1.5) * Juice.flash_scale()
 			f.flash.set_instance_shader_parameter("tint", c)
 
 
@@ -476,7 +476,7 @@ func _update_rings(delta: float) -> void:
 		var s := lerpf(r.from, r.to, grow)
 		r.mesh.basis = r.orient * Basis.from_scale(Vector3(s, s, s))
 		var c := r.color
-		c.a = pow(1.0 - k, 1.5) * r.gain
+		c.a = pow(1.0 - k, 1.5) * r.gain * Juice.flash_scale()
 		r.mesh.set_instance_shader_parameter("tint", c)
 		r.mesh.set_instance_shader_parameter("thickness", lerpf(0.4, 0.07, grow))
 

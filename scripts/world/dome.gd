@@ -15,6 +15,9 @@ const STRUT_RADIUS := 0.045
 const BASE_RADIUS := 5.35
 const SHIELD_RADIUS := 6.7
 const SWEEP_SPEED := 2.6 ## Radians per second when new sections power on.
+const RIPPLES := 4 ## Must match the array sizes in strut.gdshader.
+const RIPPLE_SPEED := 9.0 ## Meters per second along the pipes.
+const RIPPLE_LIFE := 1.5
 
 var hatches: Array[Hatch] = []
 var sector_half := PI
@@ -32,10 +35,18 @@ var _core_mat: ShaderMaterial
 var _core_rings: Array[Node3D] = []
 var _impacts: Array = []
 var _impact_index := 0
+var _ripples: Array = []
+var _ripple_colors: Array = []
+var _ripple_index := 0
+var _ripple_slots := RIPPLES ## Standalone headsets only pay for two at once.
 var _sweep_sound_cooldown := 0.0
 
 
 func _ready() -> void:
+	_ripple_slots = 2 if WorldBuilder.is_low_power() else RIPPLES
+	for i in RIPPLES:
+		_ripples.append(Vector4(0.0, 0.0, 0.0, -100.0))
+		_ripple_colors.append(Vector4(0.0, 0.0, 0.0, 0.0))
 	_create_hatches()
 	_build_hatch_meshes()
 	_build_struts()
@@ -101,6 +112,36 @@ func add_impact(world_point: Vector3) -> void:
 	_shield_mat.set_shader_parameter("impacts", _impacts)
 
 
+## Sends a wave of [param color] racing through the pipes from
+## [param world_point], lighting up every hatch rim it passes.
+func ripple(world_point: Vector3, color: Color, strength := 1.0) -> void:
+	var local := global_transform.affine_inverse() * world_point
+	var lin := color.srgb_to_linear()
+	_ripples[_ripple_index] = Vector4(local.x, local.y, local.z, now)
+	_ripple_colors[_ripple_index] = Vector4(lin.r, lin.g, lin.b, strength)
+	_ripple_index = (_ripple_index + 1) % _ripple_slots
+	_strut_mat.set_shader_parameter("ripples", _ripples)
+	_strut_mat.set_shader_parameter("ripple_colors", _ripple_colors)
+
+
+## The top of the dome, where the core sits (dome space).
+static func apex_point() -> Vector3:
+	return Palette.HEAD_CENTER + Vector3.UP * (RADIUS + 0.25)
+
+
+## How strongly ripples are passing [param local_point] right now.
+func _ripple_at(local_point: Vector3) -> float:
+	var total := 0.0
+	for i in RIPPLES:
+		var r: Vector4 = _ripples[i]
+		var age := now - r.w
+		if age < 0.0 or age >= RIPPLE_LIFE:
+			continue
+		var x := local_point.distance_to(Vector3(r.x, r.y, r.z)) - age * RIPPLE_SPEED
+		total += exp(-x * x * 1.3) * (1.0 - age / RIPPLE_LIFE) * float(_ripple_colors[i].w)
+	return total
+
+
 func _process(delta: float) -> void:
 	now += delta
 	boost = maxf(boost - delta * 0.8, 0.0)
@@ -110,13 +151,15 @@ func _process(delta: float) -> void:
 		_update_hatch(h, delta)
 	_strut_mat.set_shader_parameter("boost", boost)
 	_strut_mat.set_shader_parameter("danger", danger)
+	_strut_mat.set_shader_parameter("now", now)
 	_core_mat.set_shader_parameter("boost", boost)
 	if _shield_mat:
 		_shield_mat.set_shader_parameter("now", now)
 		_shield_mat.set_shader_parameter("boost", boost)
 	for i in _core_rings.size():
 		var ring := _core_rings[i]
-		ring.rotate_object_local(Vector3.UP, delta * (0.6 + 0.5 * float(i)) * (1.0 + boost * 3.0))
+		var heat := Juice.instance.heat if Juice.instance else 0.0
+		ring.rotate_object_local(Vector3.UP, delta * (0.6 + 0.5 * float(i)) * (1.0 + boost * 3.0 + heat * 2.0))
 
 
 func _update_hatch(h: Hatch, delta: float) -> void:
@@ -140,6 +183,7 @@ func _update_hatch(h: Hatch, delta: float) -> void:
 
 	var lin := h.color.srgb_to_linear()
 	var energy := lerpf(0.03, 0.11, h.power_level) + h.glow * 0.75 + boost * 0.25 * h.power_level
+	energy += _ripple_at(h.xform.origin) * 0.45 * h.power_level
 	var i := h.index
 	_rim_mm.set_instance_color(i, Color(lin.r, lin.g, lin.b, energy))
 	_rim_mm.set_instance_custom_data(i, Color(h.telegraph, h.flash, h.taunt, 0.0))
@@ -306,7 +350,13 @@ func _build_struts() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_strut_mat = Mat.shader_material("res://shaders/strut.gdshader")
+	_strut_mat = Mat.shader_material("res://shaders/strut.gdshader", {
+		"ripple_speed": RIPPLE_SPEED,
+		"ripple_life": RIPPLE_LIFE,
+		"ripple_count": _ripple_slots,
+	})
+	_strut_mat.set_shader_parameter("ripples", _ripples)
+	_strut_mat.set_shader_parameter("ripple_colors", _ripple_colors)
 	var mi := Mat.add_mesh(self, mesh, _strut_mat)
 	mi.name = "Pipes"
 
@@ -345,7 +395,7 @@ static func _add_tube(verts: PackedVector3Array, normals: PackedVector3Array, uv
 
 
 func _build_core() -> void:
-	var apex := Palette.HEAD_CENTER + Vector3.UP * (RADIUS + 0.25)
+	var apex := apex_point()
 	_core_mat = Mat.shader_material("res://shaders/core.gdshader")
 	var core := Mat.add_mesh(self, Mat.sphere(0.42, -1.0, 32, 16), _core_mat, apex)
 	core.name = "Core"

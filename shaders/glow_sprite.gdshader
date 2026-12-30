@@ -7,6 +7,7 @@ uniform float energy = 2.0;
 uniform float sharpness = 3.0;
 uniform float core_amount = 0.6;
 uniform bool billboard = true;
+uniform float star = 0.0; // > 0 adds four-point lens spikes.
 instance uniform vec4 tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 
 void vertex() {
@@ -28,5 +29,7 @@ void fragment() {
 	float edge = 1.0 - smoothstep(0.7, 1.0, d2);
 	float g = exp(-d2 * sharpness) * edge;
 	float core = exp(-d2 * sharpness * 8.0);
-	ALBEDO = (tint.rgb * g + vec3(core * core_amount)) * energy * tint.a;
+	vec2 ap = abs(p);
+	float spikes = max(exp(-ap.x * 34.0 - ap.y * 3.2), exp(-ap.y * 34.0 - ap.x * 3.2)) * edge * star;
+	ALBEDO = (tint.rgb * (g + spikes) + vec3(core * core_amount + spikes * 0.6)) * energy * tint.a;
 }

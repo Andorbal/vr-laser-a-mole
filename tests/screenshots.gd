@@ -17,6 +17,7 @@ func _ready() -> void:
 	if shots_dir == "":
 		shots_dir = OS.get_user_data_dir().path_join("screenshots")
 	DirAccess.make_dir_recursive_absolute(shots_dir)
+	Save.use_test_profile()
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	_run.call_deferred()
@@ -60,8 +61,44 @@ func _run() -> void:
 	player.blasters[0].fire()
 	await _frames(4)
 	await _shot("explosion")
-	await _frames(10)
+	await _frames(4)
+	await _shot("orbs")
+	await _frames(6)
 	await _shot("popup")
+	# Near miss: the beam passes beside a bot, which flinches.
+	var low := dome.hatch_at(0, 0)
+	var to_low := low.bot.head_global() - player.head_position()
+	_aim(to_low + to_low.cross(Vector3.UP).normalized() * 0.7)
+	await _frames(2)
+	player.blasters[0].fire()
+	await _frames(3)
+	await _shot("near_miss")
+	# Combo step on a golden bot: the fifth hit in a row.
+	game.streak = GameManager.COMBO_STEP - 1
+	var gold := dome.hatch_at(1, 10)
+	_aim(gold.bot.head_global() - player.head_position())
+	await _frames(2)
+	player.blasters[0].fire()
+	await _frames(6)
+	await _shot("combo")
+	_aim(Vector3(0.0, -0.1, -1.0))
+	await _frames(14)
+	await _shot("combo_wave")
+	# A hot arena: what a x8 combo looks like.
+	# (Held every frame, because a stray bot escaping would reset the streak.)
+	for i in 40:
+		game.streak = GameManager.COMBO_STEP * (GameManager.MAX_MULTIPLIER - 1)
+		await get_tree().process_frame
+	await _shot("heat")
+	# Shooting a bomb.
+	var bomb := dome.hatch_at(0, 10)
+	_aim(bomb.bot.head_global() - player.head_position())
+	await _frames(2)
+	player.blasters[0].fire()
+	await _frames(5)
+	await _shot("bomb")
+	await _wait(1.0)
+	_aim(Vector3(0.0, 0.12, -1.0))
 	# Bots behind the player: HUD arrows.
 	for k in [4, 5, 6]:
 		var h := dome.hatch_at(1, k)
@@ -83,8 +120,13 @@ func _run() -> void:
 	game.shots_hit = 55
 	game.best_streak = 19
 	game.end_run("TIME UP!")
-	await _wait(1.0)
+	await _wait(0.9)
+	await _shot("results_rolling")
+	await _wait(1.6)
 	await _shot("results")
+	_aim(Vector3(0.0, 0.42, -1.0))
+	await _wait(0.8)
+	await _shot("fireworks")
 	get_tree().quit()
 
 

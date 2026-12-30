@@ -9,6 +9,11 @@ func _ready() -> void:
 	targeting.name = "Targeting"
 	add_child(targeting)
 
+	# First, so its hit-stop and heat are up to date before anything reads them.
+	var juice := Juice.new()
+	juice.name = "Juice"
+	add_child(juice)
+
 	var world := WorldBuilder.build(self)
 
 	var dome := Dome.new()

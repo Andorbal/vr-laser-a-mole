@@ -12,6 +12,7 @@ uniform float hex_scale = 5.0;
 uniform float now = 0.0;
 uniform float pulse_time = -100.0;
 uniform float danger = 0.0;
+global uniform float heat;
 
 varying vec3 local_pos;
 
@@ -34,7 +35,8 @@ void fragment() {
 	}
 	float rnd = hash21(h.zw);
 	float shimmer = 0.5 + 0.5 * sin(TIME * 1.1 + rnd * 6.2831);
-	vec3 emis = seam_color * seam * (0.55 + 0.45 * shimmer) * 1.4;
+	vec3 hot_seam = mix(seam_color, vec3(1.0, 0.6, 0.2), heat * 0.7);
+	vec3 emis = hot_seam * seam * (0.55 + 0.45 * shimmer) * (1.4 + heat * 1.6);
 	emis += pulse_color * wave * (seam * 3.0 + 0.35);
 	emis += seam_color * 0.06 * (1.0 - smoothstep(0.0, 0.35, r));
 	vec3 danger_col = vec3(1.0, 0.1, 0.15) * (seam * 2.5 + 0.25);

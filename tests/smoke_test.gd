@@ -31,6 +31,8 @@ var shots_dir := ""
 var quick := false
 var counter := ErrorCounter.new()
 var _summary: PackedStringArray = []
+var _ranks_revealed := 0
+var _fireworks_at_reveal := 0
 
 
 func _ready() -> void:
@@ -41,6 +43,7 @@ func _ready() -> void:
 			DirAccess.make_dir_recursive_absolute(shots_dir)
 		elif arg == "--quick":
 			quick = true
+	Save.use_test_profile()
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	_run.call_deferred()
@@ -49,6 +52,10 @@ func _ready() -> void:
 func _run() -> void:
 	game = main.get_node("Game")
 	player = main.get_node("Player")
+	# Connected after the game's own handler, so the fireworks are already queued.
+	(main.get_node("Menu") as Menu).rank_revealed.connect(func(_rank: String, _new_best: bool) -> void:
+		_ranks_revealed += 1
+		_fireworks_at_reveal = game._fireworks_left)
 	_check(not player.xr_active, "desktop fallback active without a headset")
 	await _frames(45)
 	await _shot("01_menu_front")
@@ -95,6 +102,13 @@ func _run() -> void:
 	await _frames(20)
 	await _look_at_dir(player.head_forward())
 	await _shot("09_results")
+	# Results ceremony: the score counts up, then the rank slams down. On a
+	# fresh save the first score is a new best, which earns fireworks.
+	await _wait_game_time(3.2)
+	_check(_ranks_revealed == 1, "results ceremony reveals the rank")
+	_check(_fireworks_at_reveal > 0, "a new best launches fireworks")
+	_check(is_equal_approx(Engine.time_scale, 1.0), "time runs normally on the results screen")
+	await _shot("09b_results_done")
 
 	# --- Survival: play a bit, then stop shooting until the run is over. -----
 	await _shoot_button("MENU")
@@ -114,12 +128,14 @@ func _run() -> void:
 	await _hunt(12.0, "11_zen")
 	_check(game.state == GameManager.State.PLAYING, "zen never ends on its own")
 	_summary.append("ZEN: score %d, whacked %d/%d" % [game.score, game.whacked, game.spawned])
+	await _juice_checks()
 	game.pause()
 	await _frames(3)
 	await _shoot_button("QUIT RUN")
 	_check(game.state == GameManager.State.MENU, "QUIT RUN returns to menu")
 
 	await _frames(10)
+	_check(is_equal_approx(Engine.time_scale, 1.0), "time scale is back to 1 at the end")
 	print("\n===== SMOKE TEST SUMMARY =====")
 	for line in _summary:
 		print(line)
@@ -130,6 +146,76 @@ func _run() -> void:
 
 
 var _failed := false
+
+
+## Game feel: things the aimbot never does on its own (missing, hitting a
+## combo step on cue, shooting a bomb), checked through their side effects.
+func _juice_checks() -> void:
+	var dome: Dome = main.get_node("Dome")
+	var juice: Juice = main.get_node("Juice")
+	var blaster := player.blasters[0]
+
+	# Near miss: a beam passing just beside a bot makes it flinch.
+	var bot := await _stage_bot(dome, BotModel.Kind.NORMAL)
+	_check(bot != null, "staged a bot for the near miss")
+	if bot == null:
+		return
+	var to_bot := bot.head_global() - player.head_position()
+	_aim(to_bot + to_bot.cross(Vector3.UP).normalized() * 0.7)
+	await _frames(2)
+	game.streak = GameManager.COMBO_STEP
+	var hit := blaster.fire()
+	_check(hit != null and hit.target == null, "near-miss shot hits nothing")
+	_check(bot._duck > 0.0, "a near miss makes the bot flinch")
+	_check(game.streak == 0, "a miss breaks the combo")
+	await _wait_game_time(0.7)
+
+	# Combo step: the fifth hit in a row stops time for a beat and heats the arena.
+	game.streak = GameManager.COMBO_STEP - 1
+	_aim(bot.head_global() - player.head_position())
+	await _frames(2)
+	hit = blaster.fire()
+	_check(hit != null and hit.target == bot, "staged bot is hit")
+	_check(Engine.time_scale < 1.0, "a combo step triggers hit-stop")
+	_check(game.multiplier() == 2, "multiplier went up")
+	var flying := 0
+	for o in Fx.instance._orbs:
+		if o.active:
+			flying += 1
+	_check(flying > 0, "a kill sends score orbs toward the blaster")
+	await _frames(3)
+	_check(juice.heat_target > 0.0, "a combo heats the arena")
+	await _wait_game_time(1.0)
+	_check(is_equal_approx(Engine.time_scale, 1.0), "hit-stop ends by itself")
+	_check(flying > 0 and not Fx.instance._orbs.any(func(o: Fx.Orb) -> bool: return o.active), "score orbs all land")
+
+	# Bomb: the big one. Time lurches, the arena flashes red, the combo dies.
+	var bomb := await _stage_bot(dome, BotModel.Kind.BOMB)
+	_check(bomb != null, "staged a bomb")
+	if bomb == null:
+		return
+	_aim(bomb.head_global() - player.head_position())
+	await _frames(2)
+	hit = blaster.fire()
+	_check(hit != null and hit.target == bomb, "bomb is hit")
+	_check(Engine.time_scale < 0.5, "a bomb triggers a heavy hit-stop")
+	_check(dome.danger > 0.5, "a bomb flashes the dome red")
+	_check(game.streak == 0, "a bomb breaks the combo")
+	await _wait_game_time(1.0)
+	_check(is_equal_approx(Engine.time_scale, 1.0), "time recovers after the bomb")
+
+
+## Pops a bot of [param kind] out of a free hatch in front and waits until it is up.
+func _stage_bot(dome: Dome, kind: BotModel.Kind) -> Bot:
+	for attempt in 40:
+		for h in dome.hatches:
+			if h.is_free() and h.row <= 1 and absf(h.azimuth) < 1.0:
+				game.spawn_bot(h, kind, 30.0, 0.1)
+				var bot := h.bot
+				await _wait_game_time(0.8)
+				return bot
+		await _frames(5)
+	return null
 
 
 func _check(ok: bool, what: String) -> void:

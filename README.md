@@ -11,6 +11,7 @@ duck back in.
 | --- | --- |
 | ![Gameplay](docs/screenshots/gameplay.jpg) | ![Zap!](docs/screenshots/zap.jpg) |
 | ![Menu](docs/screenshots/menu.jpg) | ![An armored bot](docs/screenshots/bot.jpg) |
+| ![A golden combo](docs/screenshots/combo.jpg) | ![Fireworks for a new best](docs/screenshots/fireworks.jpg) |
 
 *Screenshots are rendered by Godot 4.8 (Mobile renderer) in desktop mode.*
 
@@ -66,6 +67,33 @@ appeared, accuracy, and your best combo. Best scores are saved per mode.
   where the bots are.
 * Bots look scared when you aim at them, and their eyes follow your laser dot.
 
+### Game feel
+
+The arena reacts to everything you do. In VR the camera is never shaken
+(that causes nausea); the world, the blasters and your hands react instead.
+
+* **Kills** burst out of the hatch with a shockwave ring, send a wave of the
+  bot's color racing through the dome's pipes, and release energy orbs that
+  fly into the blaster that fired, each landing with a tick in your hand and
+  a rising chime while the score on the gun rolls up.
+* **Combos** play a rising run of notes, one step per hit. Every 5 hits the
+  multiplier steps up with a beat of slow motion, confetti and a ring across
+  the floor. The whole arena runs hotter as the multiplier climbs: pipes and
+  floor shift toward gold, waves roll out across the grid, the core spins
+  faster and your blasters glow white-hot. Lose the combo and it all powers
+  down.
+* **Big moments** bend time: golden bots, bombs, a lost life and the final
+  blow of a run all hang for a moment. Bombs also duck the music and flash
+  the arena red.
+* **Bots have nerves.** They wobble like jelly when they pop up, flinch and
+  duck when a shot barely misses, and look shocked when a neighbour explodes.
+  Golden bots twinkle, and bombs tick faster as their fuse runs down.
+* **Lock-on:** your hand gets a light tick and the aiming dot flares when
+  your laser lands on a target.
+* **Results** count up, the rank letter slams down, and a new best (or an S
+  or A rank) sets off fireworks over the dome.
+* Desktop mode adds a small screen kick on shots and hits.
+
 ## Running it
 
 1. Install **Godot 4.8** (the standard build, not .NET).
@@ -107,14 +135,23 @@ shield and the explosion lights to keep the frame rate up.
 | Dome size and hatch layout (rows, counts, elevations) | `scripts/world/dome.gd` |
 | Colors | `scripts/palette.gd` and the shader uniforms in `shaders/` |
 | Lighting, fog, bloom, tonemapping | `scripts/world/world_builder.gd` |
-| Sounds and music | `tools/generate_audio.py`, then run `python3 tools/generate_audio.py` (needs numpy, and ffmpeg for the music) |
+| Slow motion (how long, how slow), how fast the arena heats up and cools down | `scripts/fx/juice.gd`, and the `Juice.instance.hitstop(...)` calls in `scripts/game/game_manager.gd` |
+| What each event triggers (rings, confetti, orbs, haptic rhythms, fireworks) | `scripts/game/game_manager.gd` |
+| Effect sizes and counts (rings, orbs and their trails, confetti, fireworks) | `scripts/fx/fx.gd` |
+| How the world shows heat, ripples and shockwaves | `shaders/strut.gdshader`, `shaders/floor_grid.gdshader`, `shaders/mountains.gdshader` |
+| Bot wobble, flinch distance | `SPRING_*` in `scripts/actors/bot.gd`, `NEAR_MISS` in `scripts/game/game_manager.gd` |
+| Sounds and music | `tools/generate_audio.py`, then run `python3 tools/generate_audio.py` (needs numpy, and ffmpeg for the music). Without a numpy install, `uv run --no-project --with numpy python3 tools/generate_audio.py shot hit` works too |
+
+Set `Juice.instance.enabled = false` to turn slow motion off entirely.
 
 ## Automated tests
 
 `tests/smoke_test.tscn` plays through the whole game without a headset. It
 shoots the real menu buttons, plays Blitz, Survival and Zen with an
-auto-aiming player, and checks pause/resume. It exits with code 1 if anything
-fails or the engine logs an error:
+auto-aiming player, and checks pause/resume. It also stages the moments the
+aimbot never causes by itself (a near miss, a combo step, shooting a bomb, the
+results ceremony) and checks that slow motion always returns to normal speed.
+It exits with code 1 if anything fails or the engine logs an error:
 
 ```sh
 godot --headless --path . --xr-mode off res://tests/smoke_test.tscn --fixed-fps 30
@@ -136,6 +173,9 @@ with Monado's simulated headset on Linux:
 XRT_COMPOSITOR_NULL=1 SIMULATED_ENABLE=1 SIMULATED_LEFT=simple SIMULATED_RIGHT=simple monado-service &
 godot --path . res://tests/xr_check.tscn
 ```
+
+The tests use their own save file (`user://laser_a_mole_test.cfg`), so they
+never touch your settings or best scores.
 
 When you set up an export preset, add `tests/*` to *Resources → Filters to
 exclude files* so the tests stay out of release builds.
@@ -161,7 +201,13 @@ which assembles the game:
   (analytic ray hit tests, with no physics bodies needed).
 * `ui/`: 3D menus (`menu.gd`, `button_3d.gd`), the arrow HUD, the floor radar,
   and the announcer.
-* `fx/fx.gd`: pooled explosions, sparks and score popups.
+* `fx/fx.gd`: pooled explosions, sparks, shockwave rings, confetti, fireworks,
+  score popups, and the score orbs, whose ribbons are `Trail3D` nodes (new in
+  Godot 4.8).
+* `fx/juice.gd`: the game-feel conductor. It runs hit-stop (slow motion in
+  real time, so tracking and trigger pulls are unaffected) and publishes the
+  combo "heat" and floor shockwaves as global shader parameters (declared
+  under `[shader_globals]` in `project.godot`), which any shader can read.
 * Autoloads: `Sfx` (pooled 3D audio and music) and `Save` (settings and best scores).
 
 Adding a weapon means writing another `Blaster`-like node that calls

@@ -9,9 +9,15 @@ const SOUNDS: Array[StringName] = [
 	&"shot", &"hit", &"pop", &"hatch", &"escape", &"tink", &"bomb", &"combo",
 	&"gold", &"armor", &"heal", &"life_lost", &"tick", &"go", &"countdown",
 	&"game_over", &"ui_select", &"ui_hover", &"expand", &"new_best", &"whoosh",
+	&"thump", &"orb", &"combo_lost", &"slam", &"tally", &"firework",
 ]
 const POOL_3D := 20
 const POOL_2D := 8
+const MUSIC_DB := -5.0
+const MUFFLED_HZ := 650.0
+const OPEN_HZ := 20000.0
+## Semitone steps of the hit ladder: each hit in a combo plays one note higher.
+const LADDER: Array[int] = [0, 2, 4, 5, 7]
 
 var _streams: Dictionary = {}
 var _pool_3d: Array[AudioStreamPlayer3D] = []
@@ -21,6 +27,10 @@ var _next_2d := 0
 var _music: AudioStreamPlayer
 var _music_name: StringName = &""
 var _music_tween: Tween
+var _music_bus := -1
+var _music_filter: AudioEffectLowPassFilter
+var _duck_tween: Tween
+var _muffle_tween: Tween
 
 
 func _ready() -> void:
@@ -60,6 +70,10 @@ func _exit_tree() -> void:
 	# Release audio streams so nothing is reported as leaked on quit.
 	if _music_tween:
 		_music_tween.kill()
+	if _duck_tween:
+		_duck_tween.kill()
+	if _muffle_tween:
+		_muffle_tween.kill()
 	_music.stop()
 	_music.stream = null
 	for p in _pool_3d:
@@ -89,11 +103,56 @@ func _setup_buses() -> void:
 		var idx := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(idx, &"Music")
 		AudioServer.set_bus_send(idx, &"Master")
-		AudioServer.set_bus_volume_db(idx, -5.0)
+		AudioServer.set_bus_volume_db(idx, MUSIC_DB)
+		# Low-pass used to muffle the music while paused; bypassed when open.
+		_music_filter = AudioEffectLowPassFilter.new()
+		_music_filter.cutoff_hz = OPEN_HZ
+		AudioServer.add_bus_effect(idx, _music_filter)
+		AudioServer.set_bus_effect_enabled(idx, 0, false)
+	_music_bus = AudioServer.get_bus_index(&"Music")
 
 
 func has_sound(sound_name: StringName) -> bool:
 	return _streams.has(sound_name)
+
+
+## Pitch for step [param step] of the hit ladder (a rising major-scale run),
+## so consecutive hits in a combo sound like a melody climbing.
+static func ladder_pitch(step: int) -> float:
+	var n := LADDER.size()
+	var semis := LADDER[posmod(step, n)] + 12 * clampi(floori(float(step) / float(n)), 0, 1)
+	return pow(2.0, float(semis) / 12.0)
+
+
+## Dips the music out of the way of a big sound, then lets it swell back.
+func duck_music(depth_db := -14.0, hold := 0.25, release := 1.2) -> void:
+	if _music_bus < 0:
+		return
+	if _duck_tween:
+		_duck_tween.kill()
+	_duck_tween = create_tween()
+	_duck_tween.tween_method(_set_music_bus_db, AudioServer.get_bus_volume_db(_music_bus), MUSIC_DB + depth_db, 0.04)
+	_duck_tween.tween_interval(hold)
+	_duck_tween.tween_method(_set_music_bus_db, MUSIC_DB + depth_db, MUSIC_DB, release)
+
+
+## Muffles the music as if heard through a wall (used while paused).
+func set_muffled(on: bool) -> void:
+	if _music_bus < 0 or _music_filter == null:
+		return
+	if _muffle_tween:
+		_muffle_tween.kill()
+	_muffle_tween = create_tween()
+	if on:
+		AudioServer.set_bus_effect_enabled(_music_bus, 0, true)
+		_muffle_tween.tween_property(_music_filter, "cutoff_hz", MUFFLED_HZ, 0.25)
+	else:
+		_muffle_tween.tween_property(_music_filter, "cutoff_hz", OPEN_HZ, 0.35)
+		_muffle_tween.tween_callback(func() -> void: AudioServer.set_bus_effect_enabled(_music_bus, 0, false))
+
+
+func _set_music_bus_db(db: float) -> void:
+	AudioServer.set_bus_volume_db(_music_bus, db)
 
 
 ## Plays a non-positional sound (UI, announcer).

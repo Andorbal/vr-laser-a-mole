@@ -9,11 +9,19 @@ signal music_toggled
 signal play_again_requested
 signal menu_requested
 signal resume_requested
+signal rank_revealed(rank: String, new_best: bool) ## The rank letter has landed.
 
 const BUTTON_DIST := 2.5
 const SIDE_ANGLE := 0.9
 const SIDE_DIST := 2.15
 const PANEL_ALPHA := 0.88
+# Results ceremony timeline, in seconds after the panel appears.
+const ROLL_AT := 0.4 ## The score starts counting up...
+const ROLL_TIME := 1.1 ## ...and takes this long.
+const STATS_AT := 1.7
+const RANK_AT := 2.1
+const RANK_SLAM := 0.16 ## How long the rank letter takes to slam down.
+const TALLY_INTERVAL := 0.055
 
 var _modes: Array[GameMode] = []
 var _main: Node3D
@@ -30,6 +38,16 @@ var _result_stats: Label3D
 var _result_rank: Label3D
 var _new_best := false
 var _t := 0.0
+var _results_root: Node3D
+var _res_t := 0.0
+var _res_score := 0
+var _res_shown := -1
+var _res_rank := ""
+var _res_rank_color := Color.WHITE
+var _res_score_done := false
+var _res_rank_done := false
+var _res_punch := 0.0
+var _res_tally := 0.0
 
 
 func build(modes: Array[GameMode]) -> void:
@@ -166,6 +184,7 @@ func _build_results() -> void:
 	var root := Node3D.new()
 	_face_player(root, Vector3(0.0, 1.62, -BUTTON_DIST - 0.1))
 	_results.add_child(root)
+	_results_root = root
 	_panel(root, Vector2(1.7, 1.0), Palette.CYAN, 0.96)
 	_result_title = _label(root, "TIME UP!", 96, GameFonts.title(), Palette.CYAN, Vector3(0.0, 0.36, 0.005))
 	_result_score = _label(root, "0", 220, GameFonts.title(), Color.WHITE, Vector3(-0.12, 0.1, 0.005))
@@ -215,6 +234,7 @@ func show_main() -> void:
 	_set_group(_main, true)
 	_set_group(_results, false)
 	_set_group(_pause, false)
+	_pop_buttons(_main)
 	refresh_bests()
 
 
@@ -223,13 +243,13 @@ func show_pause(yaw: float) -> void:
 	_set_group(_main, false)
 	_set_group(_results, false)
 	_set_group(_pause, true)
+	_pop_buttons(_pause)
 
 
 func show_results(yaw: float, title: String, mode: GameMode, score: int, new_best: bool, stats: String) -> void:
 	face_yaw(yaw)
 	_result_title.text = title
 	_result_title.modulate = mode.color
-	_result_score.text = format_score(score)
 	_new_best = new_best
 	if new_best:
 		_result_best.text = "NEW BEST!"
@@ -238,11 +258,21 @@ func show_results(yaw: float, title: String, mode: GameMode, score: int, new_bes
 	_result_stats.text = stats
 	var rank := mode.rank_for(score)
 	_result_rank.text = rank
-	_result_rank.modulate = _rank_color(rank)
-	_result_rank.outline_modulate = Color(_rank_color(rank), 0.4)
+	# Everything below is revealed step by step in _update_results.
+	_res_t = 0.0
+	_res_score = score
+	_res_shown = -1
+	_res_rank = rank
+	_res_rank_color = rank_color(rank)
+	_res_score_done = false
+	_res_rank_done = false
+	_res_punch = 0.0
+	_res_tally = 0.0
 	_set_group(_main, false)
 	_set_group(_results, true)
 	_set_group(_pause, false)
+	_pop_buttons(_results)
+	_update_results(0.0)
 
 
 func hide_all() -> void:
@@ -256,7 +286,76 @@ func _set_group(group: Node3D, on: bool) -> void:
 	group.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
 
 
-static func _rank_color(rank: String) -> Color:
+## Replays the pop-in of every button in [param group], one after another.
+func _pop_buttons(group: Node3D) -> void:
+	var i := 0
+	for n in group.find_children("*", "", true, false):
+		if n is Button3D:
+			(n as Button3D).pop_in(0.05 * float(i))
+			i += 1
+
+
+## Results ceremony: the panel pops in, the score counts up with a rising
+## tally, the stats fade in, and the rank letter slams down last.
+func _update_results(delta: float) -> void:
+	_res_t += delta
+	var x := clampf(_res_t / 0.22, 0.0, 1.0) - 1.0
+	var s := maxf(0.001, 1.0 + 2.7 * x * x * x + 1.7 * x * x)
+	_results_root.scale = Vector3(s, s, s)
+
+	var k := clampf((_res_t - ROLL_AT) / ROLL_TIME, 0.0, 1.0)
+	var shown := roundi(float(_res_score) * (1.0 - pow(1.0 - k, 3.0)))
+	if shown != _res_shown:
+		_res_shown = shown
+		_result_score.text = format_score(shown)
+		_res_tally -= delta
+		if _res_tally <= 0.0 and k > 0.0 and k < 1.0:
+			_res_tally = TALLY_INTERVAL
+			Sfx.play(&"tally", -9.0, 0.8 + 0.9 * k)
+	if k >= 1.0 and not _res_score_done:
+		_res_score_done = true
+		_res_punch = 1.0
+		Sfx.play(&"ui_select", -3.0, 1.3)
+	_res_punch = maxf(_res_punch - delta * 4.0, 0.0)
+	var ss := 1.0 + 0.22 * _res_punch
+	_result_score.scale = Vector3(ss, ss, ss)
+
+	var best := Palette.GOLD
+	if _new_best:
+		best = Palette.GOLD.lerp(Color.WHITE, 0.5 + 0.5 * sin(_t * 8.0))
+	best.a = 1.0 if _res_score_done else 0.0
+	_result_best.modulate = best
+	_result_stats.modulate = Color(0.9, 0.9, 1.0, clampf((_res_t - STATS_AT) / 0.3, 0.0, 1.0))
+
+	var r := (_res_t - RANK_AT) / RANK_SLAM
+	if r < 0.0:
+		_result_rank.visible = false
+		return
+	_result_rank.visible = true
+	var rs := 1.0
+	var ra := 1.0
+	if r < 1.0:
+		# Falls toward the panel from in front of it, accelerating.
+		rs = lerpf(4.0, 1.0, r * r)
+		ra = r
+	else:
+		if not _res_rank_done:
+			_res_rank_done = true
+			Sfx.play(&"slam", 0.0)
+			if Fx.instance:
+				var n := _results_root.global_transform.basis.z.normalized()
+				Fx.instance.ring(_result_rank.global_position + n * 0.03, _res_rank_color, 1.5, 0.45, n)
+				Fx.instance.spark(_result_rank.global_position + n * 0.05, _res_rank_color)
+			rank_revealed.emit(_res_rank, _new_best)
+		# Rings like a struck bell, then settles.
+		var since := _res_t - RANK_AT - RANK_SLAM
+		rs = 1.0 - 0.18 * exp(-since * 9.0) * cos(since * 30.0)
+	_result_rank.scale = Vector3(rs, rs, rs)
+	_result_rank.modulate = Color(_res_rank_color, ra)
+	_result_rank.outline_modulate = Color(_res_rank_color, 0.4 * ra)
+
+
+static func rank_color(rank: String) -> Color:
 	match rank:
 		"S":
 			return Palette.GOLD
@@ -293,5 +392,5 @@ func _process(delta: float) -> void:
 			bot.position.y = 0.05 + sin(t * 2.4) * 0.012
 			var blink := maxf(0.0, 1.0 - absf(fmod(t, 3.7) - 0.1) * 12.0)
 			bot.set_blink(blink)
-	if _results.visible and _new_best:
-		_result_best.modulate = Palette.GOLD.lerp(Color.WHITE, 0.5 + 0.5 * sin(_t * 8.0))
+	if _results.visible:
+		_update_results(delta)

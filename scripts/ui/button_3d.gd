@@ -12,6 +12,8 @@ var sub_label: Label3D
 var _panel: MeshInstance3D
 var _highlight := 0.0
 var _press := 0.0
+var _appear := 1.0 ## 0..1 pop-in progress.
+var _appear_delay := 0.0
 
 
 func _init(text: String, sub_text: String, p_size: Vector2, p_color: Color, font_size := 72) -> void:
@@ -44,6 +46,14 @@ func is_target_active() -> bool:
 	return enabled
 
 
+## Replays the pop-in animation after [param delay] seconds. Only the visuals
+## scale, so the button can be shot from the first frame.
+func pop_in(delay := 0.0) -> void:
+	_appear = 0.0
+	_appear_delay = delay
+	_apply_appear()
+
+
 func ray_test(origin: Vector3, dir: Vector3) -> float:
 	var n := global_transform.basis.z.normalized()
 	var denom := dir.dot(n)
@@ -72,6 +82,8 @@ func on_shot(point: Vector3, blaster: Blaster) -> void:
 		blaster.pulse(0.6, 0.07)
 	if Fx.instance:
 		Fx.instance.spark(point, color)
+		var n := global_transform.basis.z.normalized()
+		Fx.instance.ring(global_position + n * 0.03, color, maxf(size.x, size.y) * 2.2, 0.35, n)
 	pressed.emit(self)
 
 
@@ -80,8 +92,26 @@ func _process(delta: float) -> void:
 	_highlight = move_toward(_highlight, target, delta * 8.0)
 	_press = move_toward(_press, 0.0, delta * 4.0)
 	_panel.set_instance_shader_parameter("highlight", _highlight + _press)
-	var s := 1.0 + _highlight * 0.04 - _press * 0.06
+	if _appear < 1.0:
+		if _appear_delay > 0.0:
+			_appear_delay -= delta
+		else:
+			_appear = minf(_appear + delta / 0.24, 1.0)
+	var s := (1.0 + _highlight * 0.04 - _press * 0.06) * _apply_appear()
 	_panel.scale = Vector3(s, s, 1.0)
 	var c := color if enabled else color.darkened(0.6)
 	_panel.set_instance_shader_parameter("panel_color", c)
 	label.modulate = Color.WHITE if enabled else Color(0.6, 0.6, 0.7)
+
+
+## Scales the labels for the pop-in and returns the scale for the panel.
+func _apply_appear() -> float:
+	# Ease-out-back: overshoots a little, then settles.
+	var x := _appear - 1.0
+	# Never exactly zero: a zero scale makes the transform non-invertible.
+	var a := maxf(0.001, 1.0 + 2.7 * x * x * x + 1.7 * x * x) if _appear > 0.0 else 0.001
+	label.scale = Vector3(a, a, a)
+	sub_label.scale = Vector3(a, a, a)
+	if _appear <= 0.0:
+		_panel.scale = Vector3(a, a, 1.0)
+	return a

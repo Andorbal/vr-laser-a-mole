@@ -19,6 +19,8 @@ var blasters: Array[Blaster] = []
 
 var _yaw := 0.0
 var _pitch := 0.0
+var _kick := 0.0
+var _base_fov := 78.0
 
 
 func _ready() -> void:
@@ -84,6 +86,7 @@ func _setup_desktop() -> void:
 	b.position = Vector3(0.2, -0.2, -0.38)
 	cam.add_child(b)
 	blasters.append(b)
+	b.fired.connect(func(_b: Blaster, _hit: Targeting.Hit) -> void: kick(0.3))
 
 
 func _on_session_begun() -> void:
@@ -126,6 +129,43 @@ func head_forward() -> Vector3:
 func pulse_all(amplitude: float, duration: float) -> void:
 	for b in blasters:
 		b.pulse(amplitude, duration)
+
+
+## Plays a haptic rhythm in every hand (see Blaster.pulse_pattern).
+func pulse_pattern_all(steps: Array[Vector3]) -> void:
+	for b in blasters:
+		b.pulse_pattern(steps)
+
+
+func punch_display(amount: float) -> void:
+	for b in blasters:
+		b.punch_display(amount)
+
+
+func shake_display() -> void:
+	for b in blasters:
+		b.shake_display()
+
+
+## Screen kick for the desktop fallback: a quick zoom punch and frame jitter.
+## Never used in VR, where moving the player's view causes nausea; there the
+## world and the controllers react instead.
+func kick(amount: float) -> void:
+	if xr_active:
+		return
+	if _kick <= 0.0:
+		_base_fov = camera.fov
+	_kick = maxf(_kick, amount)
+
+
+func _process(delta: float) -> void:
+	if xr_active or _kick <= 0.0:
+		return
+	_kick = maxf(_kick - Juice.real_delta(delta) * 5.0, 0.0)
+	# Offsets shift the frame without turning the camera, so aim stays true.
+	camera.h_offset = randf_range(-1.0, 1.0) * _kick * 0.006
+	camera.v_offset = randf_range(-1.0, 1.0) * _kick * 0.006
+	camera.fov = _base_fov + _kick * 1.2
 
 
 func set_display(main_text: String, sub_text: String) -> void:

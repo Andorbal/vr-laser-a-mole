@@ -43,3 +43,18 @@ openxr/foveation_dynamic=true
 openxr/startup_alert=false
 openxr/submit_depth_buffer=true
 shaders/enabled=true
+
+[shader_globals]
+
+heat={
+"type": "float",
+"value": 0.0
+}
+shock_age={
+"type": "float",
+"value": 100.0
+}
+shock_color={
+"type": "color",
+"value": Color(0, 0, 0, 0)
+}

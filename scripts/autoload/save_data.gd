@@ -2,11 +2,13 @@ extends Node
 ## Persistent settings and high scores (autoload "Save").
 
 const PATH := "user://laser_a_mole.cfg"
+const TEST_PATH := "user://laser_a_mole_test.cfg"
 
 var music_enabled := true
 var sfx_volume := 1.0
 var _best: Dictionary = {}
 var _cfg := ConfigFile.new()
+var _path := PATH
 
 
 func _ready() -> void:
@@ -16,6 +18,18 @@ func _ready() -> void:
 		if _cfg.has_section("best"):
 			for key in _cfg.get_section_keys("best"):
 				_best[key] = int(_cfg.get_value("best", key, 0))
+
+
+## Switches to a throwaway save that starts empty, so automated tests never
+## touch (or depend on) the player's real settings and best scores.
+func use_test_profile() -> void:
+	_path = TEST_PATH
+	_cfg = ConfigFile.new()
+	_best.clear()
+	music_enabled = true
+	sfx_volume = 1.0
+	if FileAccess.file_exists(TEST_PATH):
+		DirAccess.remove_absolute(TEST_PATH)
 
 
 func best_score(mode_id: String) -> int:
@@ -40,6 +54,6 @@ func set_music_enabled(on: bool) -> void:
 
 func _write() -> void:
 	_cfg.set_value("settings", "sfx_volume", sfx_volume)
-	var err := _cfg.save(PATH)
+	var err := _cfg.save(_path)
 	if err != OK:
 		push_warning("Could not save settings: %s" % error_string(err))

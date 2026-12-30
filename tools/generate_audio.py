@@ -438,6 +438,72 @@ def sfx_whoosh():
     return fade_out(v, 0.03)
 
 
+def sfx_thump():
+    """Bass punch layered under every kill, for weight."""
+    n = int(0.22 * SR)
+    body = sine(sweep(170.0, 46.0, n, 0.5), n) * env_exp(n, 0.07, 0.001)
+    knock = lowpass(noise(n), 900.0) * env_exp(n, 0.012, 0.0005)
+    return fade_out(soft_clip(mix(body, knock * 0.5), 1.8), 0.03)
+
+
+def sfx_orb():
+    """Glassy blip as a score orb lands in the blaster. The game pitches it
+    up for every orb from the same kill."""
+    n = int(0.16 * SR)
+    f = note("C6")
+    tone = bell(f, n, 0.07, 1.2)
+    air = sine(f * 2.0, n) * env_exp(n, 0.03, 0.001) * 0.3
+    return fade_out(mix(tone * 0.8, air), 0.02)
+
+
+def sfx_combo_lost():
+    """Power-down: a falling, detuned whine with a glassy crack on top."""
+    n = int(0.55 * SR)
+    f = sweep(660.0, 110.0, n, 0.6)
+    cut = sweep(4000.0, 400.0, n, 0.7)
+    whine = additive(f, n, "saw", cutoff=cut, max_harm=40) + additive(f * 0.985, n, "saw", cutoff=cut, max_harm=40)
+    whine *= env_adsr(n, 0.004, 0.1, 0.6, 0.3)
+    crack = np.zeros(n)
+    for fr, amp, dec in [(3120.0, 1.0, 0.05), (4410.0, 0.7, 0.04), (6230.0, 0.5, 0.03)]:
+        crack += sine(fr, n) * amp * env_exp(n, dec, 0.0005)
+    grit = highpass(noise(n), 4000.0) * env_exp(n, 0.02)
+    return fade_out(reverb(mix(whine * 0.3, crack * 0.25, grit * 0.2), 0.2, 0.6, 0.2), 0.08)
+
+
+def sfx_slam():
+    """The rank letter stamping onto the results panel."""
+    n = int(0.9 * SR)
+    boom = sine(sweep(120.0, 38.0, n, 0.6), n) * env_exp(n, 0.22, 0.001)
+    thud = lowpass(noise(n), 500.0) * env_exp(n, 0.05, 0.0005)
+    clank = np.zeros(n)
+    for fr, amp, dec in [(412.0, 1.0, 0.16), (967.0, 0.6, 0.1), (1543.0, 0.4, 0.07), (2890.0, 0.25, 0.04)]:
+        clank += sine(fr, n) * amp * env_exp(n, dec, 0.0005)
+    click = highpass(noise(n), 3500.0) * env_exp(n, 0.005)
+    out = mix(boom * 1.2, thud * 0.9, clank * 0.3, click * 0.3)
+    return fade_out(reverb(soft_clip(out, 1.8), 0.25, 1.0, 0.3), 0.15)
+
+
+def sfx_tally():
+    """One tick of the score counting up on the results screen."""
+    n = int(0.05 * SR)
+    tone = additive(note("G6"), n, "square", cutoff=6000.0, max_harm=8) * env_exp(n, 0.012, 0.0005)
+    return fade_out(mix(tone * 0.6, sine(note("G7"), n) * env_exp(n, 0.008) * 0.3), 0.008)
+
+
+def sfx_firework():
+    """A distant shell: thump, a bloom of noise, then a crackling tail."""
+    n = int(1.3 * SR)
+    thump = sine(sweep(140.0, 50.0, n, 0.6), n) * env_exp(n, 0.14, 0.001)
+    burst = swept_band_noise(n, sweep(5000.0, 900.0, n, 0.5), q=0.9) * env_exp(n, 0.2, 0.002)
+    crackle = np.zeros(n)
+    for _ in range(90):
+        s0 = int(RNG.uniform(0.08, 1.1) * SR)
+        m = min(int(0.008 * SR), n - s0)
+        crackle[s0:s0 + m] += noise(m) * env_exp(m, 0.002) * RNG.uniform(0.2, 0.7) * (1.0 - s0 / n)
+    out = mix(thump, burst * 0.7, highpass(crackle, 2500.0) * 0.5)
+    return fade_out(reverb(soft_clip(out, 1.6), 0.35, 1.4, 0.45), 0.2)
+
+
 SFX = {
     "shot": sfx_shot,
     "hit": sfx_hit,
@@ -460,6 +526,12 @@ SFX = {
     "expand": sfx_expand,
     "new_best": sfx_new_best,
     "whoosh": sfx_whoosh,
+    "thump": sfx_thump,
+    "orb": sfx_orb,
+    "combo_lost": sfx_combo_lost,
+    "slam": sfx_slam,
+    "tally": sfx_tally,
+    "firework": sfx_firework,
 }
 
 

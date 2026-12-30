@@ -1,6 +1,6 @@
 # Laser-a-Mole
 
-A VR whack-a-mole game with frickin' lasers, built with **Godot 4.7.2** and OpenXR.
+A VR whack-a-mole game with frickin' lasers, built with **Godot 4.8** and OpenXR.
 
 You stand on a glowing platform inside a geodesic dome of neon pipes, under a
 synthwave sky. Cute screen-faced robots pop out of hatches all around you, in
@@ -12,7 +12,7 @@ duck back in.
 | ![Gameplay](docs/screenshots/gameplay.jpg) | ![Zap!](docs/screenshots/zap.jpg) |
 | ![Menu](docs/screenshots/menu.jpg) | ![An armored bot](docs/screenshots/bot.jpg) |
 
-*Screenshots are rendered by Godot 4.7.2 (Mobile renderer) in desktop mode.*
+*Screenshots are rendered by Godot 4.8 (Mobile renderer) in desktop mode.*
 
 ## Playing
 
@@ -68,7 +68,7 @@ appeared, accuracy, and your best combo. Best scores are saved per mode.
 
 ## Running it
 
-1. Install **Godot 4.7.2** (the standard build, not .NET).
+1. Install **Godot 4.8** (the standard build, not .NET).
 2. Open the project. On first open Godot imports the assets and writes some
    `.uid` / `.import` / `openxr_action_map.tres` files. Commit those.
 3. **Quick test without a headset:** press **F5**. If no OpenXR runtime is

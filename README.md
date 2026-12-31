@@ -236,6 +236,15 @@ which assembles the game:
 Adding a weapon means writing another `Blaster`-like node that calls
 `Targeting.instance.cast()` and `target.on_shot()`.
 
+## What's next
+
+Nothing here is committed to yet.
+
+* [docs/ideas.md](docs/ideas.md): a grab-bag of everything we could add
+  (modes, bots, replay value, presentation), with rough effort for each.
+* [docs/campaign-plan.md](docs/campaign-plan.md): a proposal for turning a
+  subset of those ideas into one cohesive game built around a campaign.
+
 ## Credits
 
 See [CREDITS.md](CREDITS.md).

@@ -34,16 +34,6 @@ textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2
 environment/defaults/default_clear_color=Color(0.02, 0.008, 0.05, 1)
 
-[xr]
-
-openxr/enabled=true
-openxr/reference_space=2
-openxr/foveation_level=3
-openxr/foveation_dynamic=true
-openxr/startup_alert=false
-openxr/submit_depth_buffer=true
-shaders/enabled=true
-
 [shader_globals]
 
 heat={
@@ -58,3 +48,13 @@ shock_color={
 "type": "color",
 "value": Color(0, 0, 0, 0)
 }
+
+[xr]
+
+openxr/enabled=true
+openxr/reference_space=2
+openxr/foveation_level=3
+openxr/foveation_dynamic=true
+openxr/submit_depth_buffer=true
+openxr/startup_alert=false
+shaders/enabled=true

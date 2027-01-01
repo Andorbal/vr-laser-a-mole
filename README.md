@@ -25,6 +25,7 @@ duck back in.
 | Menus | Shoot the buttons | Shoot the buttons |
 | Recenter | Shoot **RECENTER**, or hold the Oculus/Meta button | — |
 | Quit | Shoot **QUIT** on the main menu, then **SURE?** | Same, or close the window |
+| Dodge (Experimental Lab only) | Move your head | A / D lean, S ducks |
 
 ### Modes
 
@@ -54,6 +55,51 @@ and are saved.
 * **Slow motion** (comfort): turns off the brief slow motion on big hits.
 * **Flashes** (comfort): *Reduced* dims the shockwaves, rings, explosion
   flashes and the dome's red alarm to 40%.
+
+### Experimental Lab
+
+**EXPERIMENTAL** on the main menu opens a list of five prototypes. They are
+not part of the game: each one tries out a single idea from
+[docs/ideas.md](docs/ideas.md), and none of them saves a score (best times
+and scores last until you close the game).
+
+| | |
+| --- | --- |
+| ![The lab's menu](docs/screenshots/lab_menu.jpg) | ![Mega-Mole](docs/screenshots/lab_boss.jpg) |
+| ![Serpent](docs/screenshots/lab_serpent.jpg) | ![A black hole](docs/screenshots/lab_black_hole.jpg) |
+| ![Dodge!](docs/screenshots/lab_dodge.jpg) | ![Bot Choir](docs/screenshots/lab_choir.jpg) |
+
+1. **Mega-Mole**: a boss fight. A giant crowned bot rises outside the dome
+   behind a force field, fed by power cells, which are the bots in the
+   hatches around it. Zap every cell and the shield drops for five seconds:
+   blast the boss. It takes 30 hits over three stages, and moves to another
+   side of the dome after each. While shielded it throws orbs at you; shoot
+   them down, or each one that lands adds a cell. Shooting one of its bombs
+   adds a cell too. Your time is the score.
+2. **Serpent**: a rainbow robo-serpent flies figure-eights around you, the
+   first target in the game that is not in a hatch. Shoot its body away
+   piece by piece (gold pieces take their neighbours with them, and a miss
+   breaks the combo); the head cannot be hurt until the body is gone. Each
+   serpent is longer and faster than the last.
+3. **Dodge!**: the bots shoot back. A bot charges up, then fires an orb at
+   your head. Blue orbs can be shot down. Red spiked ones cannot: move your
+   head out of the way. Zapping a bot before it fires scores a bonus, and a
+   near miss scores more than a wide one. Three lives.
+4. **Arsenal**: three weapons to try on a dome full of bots. Shoot one of the
+   pods in front of you to switch. *Chain* lightning jumps from the bot you
+   hit to up to five of its neighbours. *Scatter* fires a cone of nine beams.
+   *Black hole* opens a hole where you aim that drags every bot nearby out of
+   its hatch, spins them in, and bursts.
+5. **Bot Choir**: the dome as a loop machine. Shoot an empty hatch and a bot
+   pops up to stay; a bar of light sweeps round the dome and each bot sings
+   as it passes. Shoot a bot to send it home. The four rows are drums, bass,
+   voices and bells, every note is from one five-note scale so anything you
+   build is in tune, and the sound comes from where each bot is. **TEMPO**,
+   **SHUFFLE** and **CLEAR** are in front of you. There is nothing to win.
+
+To leave a prototype, shoot the red **EXIT** button on the floor in front of
+you and then **SURE?**, or press pause (menu button, B / Y, or Esc). Taking
+the headset off leaves it too.
 
 ### The bots
 
@@ -169,12 +215,18 @@ auto-aiming player, and checks pause/resume, every option, the quit
 confirmation, and that finishing a Zen run saves its score. It also stages the
 moments the aimbot never causes by itself (a near miss, a combo step, shooting
 a bomb, the results ceremony) and checks that slow motion always returns to
-normal speed.
+normal speed. Then it goes through the Experimental Lab: every prototype is
+started from its card, played through what makes it tick (the boss is beaten,
+a serpent is shot apart, an orb is dodged by leaning, each weapon is fired, a
+tune is edited), and left by each of the three ways out.
 It exits with code 1 if anything fails or the engine logs an error:
 
 ```sh
 godot --headless --path . --xr-mode off res://tests/smoke_test.tscn --fixed-fps 30
 ```
+
+Add `-- --lab-only` to run only the lab's checks, or `-- --quick` for shorter
+runs of the three modes.
 
 `tests/screenshots.tscn` renders a set of review screenshots (it needs a real
 renderer, so don't use `--headless`):
@@ -184,8 +236,9 @@ godot --path . --xr-mode off res://tests/screenshots.tscn --fixed-fps 30 -- --sh
 ```
 
 Add `--minimized` at the end to keep its window out of your way; the shots
-come out the same. If the script fails it prints why and exits with code 1,
-and it gives up after two minutes instead of leaving a window open.
+come out the same. `--lab-only` renders just the Experimental Lab. If the
+script fails it prints why and exits with code 1, and it gives up after four
+minutes instead of leaving a window open.
 
 `tests/xr_check.tscn` runs the game through whatever OpenXR runtime is active
 and reports whether the XR session, head camera and both controllers came up.
@@ -232,9 +285,20 @@ which assembles the game:
   combo "heat" and floor shockwaves as global shader parameters (declared
   under `[shader_globals]` in `project.godot`), which any shader can read.
 * Autoloads: `Sfx` (pooled 3D audio and music) and `Save` (settings and best scores).
+* `lab/`: the Experimental Lab. `lab.gd` hosts the prototypes and owns what
+  they share (the EXIT button, energy orbs, beams and lightning bolts);
+  `experiment.gd` is the base class, and each `lab_*.gd` is one prototype.
+  While one runs the game is in its own `LAB` state, where shot bots give
+  their effects but no score, so the prototypes use the real dome, bots and
+  blasters without touching the game's rules.
 
 Adding a weapon means writing another `Blaster`-like node that calls
 `Targeting.instance.cast()` and `target.on_shot()`.
+
+Adding a prototype to the lab means writing a script that extends
+`Experiment` (set its title and blurb, override `begin`, `end` and `tick`) and
+adding it to the list in `Lab._create()`. Its card and its way out come for
+free.
 
 ## What's next
 

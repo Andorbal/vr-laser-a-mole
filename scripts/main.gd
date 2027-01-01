@@ -46,7 +46,12 @@ func _ready() -> void:
 	menu.name = "Menu"
 	add_child(menu)
 
+	# Prototypes that are not part of the game proper (see scripts/lab).
+	var lab := Lab.new()
+	lab.name = "Lab"
+	add_child(lab)
+
 	var game := GameManager.new()
 	game.name = "Game"
 	add_child(game)
-	game.setup(dome, player, menu, announcer, hud, radar, world["platform_material"])
+	game.setup(dome, player, menu, announcer, hud, radar, world["platform_material"], lab)

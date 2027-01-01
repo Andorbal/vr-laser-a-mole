@@ -3,7 +3,9 @@ extends Node
 ## Runs the game: menus -> countdown -> play -> results, scoring, combos,
 ## lives, and all the feedback that makes hits feel great.
 
-enum State { MENU, COUNTDOWN, PLAYING, PAUSED, RESULTS }
+## LAB: a prototype from the Experimental Lab has the arena (see Lab). Bots
+## still pop and explode, but nothing here spawns them or keeps score.
+enum State { MENU, COUNTDOWN, PLAYING, PAUSED, RESULTS, LAB }
 
 const BOT_POOL := 12
 const COMBO_STEP := 5 ## Hits per multiplier step.
@@ -20,6 +22,7 @@ var announcer: Announcer
 var hud: HudArrows
 var radar: Radar
 var platform_mat: ShaderMaterial
+var lab: Lab
 var modes: Array[GameMode] = []
 var mode: GameMode
 var state := State.MENU
@@ -49,7 +52,7 @@ var _firework_timer := 0.0
 var _firework_yaw := 0.0
 
 
-func setup(p_dome: Dome, p_player: PlayerRig, p_menu: Menu, p_announcer: Announcer, p_hud: HudArrows, p_radar: Radar, p_platform_mat: ShaderMaterial) -> void:
+func setup(p_dome: Dome, p_player: PlayerRig, p_menu: Menu, p_announcer: Announcer, p_hud: HudArrows, p_radar: Radar, p_platform_mat: ShaderMaterial, p_lab: Lab) -> void:
 	dome = p_dome
 	player = p_player
 	menu = p_menu
@@ -57,17 +60,10 @@ func setup(p_dome: Dome, p_player: PlayerRig, p_menu: Menu, p_announcer: Announc
 	hud = p_hud
 	radar = p_radar
 	platform_mat = p_platform_mat
+	lab = p_lab
 	modes = GameMode.all()
 
-	for i in BOT_POOL:
-		var b := Bot.new()
-		b.name = "Bot%d" % i
-		b.look_provider = _bot_look_target
-		b.destroyed.connect(_on_bot_destroyed)
-		b.armor_cracked.connect(_on_bot_armor_cracked)
-		b.escaped.connect(_on_bot_escaped)
-		dome.add_child(b)
-		bots.append(b)
+	grow_bot_pool(BOT_POOL)
 	hud.bots = bots
 	radar.bots = bots
 
@@ -76,7 +72,10 @@ func setup(p_dome: Dome, p_player: PlayerRig, p_menu: Menu, p_announcer: Announc
 	player.menu_pressed.connect(_on_menu_pressed)
 	player.focus_lost.connect(_on_focus_lost)
 
-	menu.build(modes)
+	lab.setup(self)
+	lab.exit_requested.connect(exit_experiment)
+	menu.build(modes, lab.menu_entries())
+	menu.experiment_chosen.connect(start_experiment)
 	menu.mode_chosen.connect(start_mode)
 	menu.recenter_requested.connect(_on_recenter_requested)
 	menu.quit_run_requested.connect(quit_run)
@@ -203,15 +202,50 @@ func end_run(title: String) -> void:
 	_update_display()
 
 
+# --- Experimental lab ---------------------------------------------------------
+
+## Hands the arena to one of the lab's prototypes.
+func start_experiment(index: int) -> void:
+	if state != State.MENU:
+		return
+	state = State.LAB
+	mode = null
+	_fireworks_left = 0
+	Juice.instance.reset()
+	Sfx.set_muffled(false)
+	_hide_all_bots()
+	menu.hide_all()
+	dome.fit_to_head_height(player.head_position().y)
+	director.reset(true) # Powers the whole dome; nothing updates it in the lab.
+	lab.start(index)
+	_update_display()
+
+
+## Back to the lab's list of prototypes.
+func exit_experiment() -> void:
+	if state != State.LAB:
+		return
+	lab.stop()
+	go_to_menu()
+	menu.show_lab()
+
+
 func _on_menu_pressed() -> void:
 	if state == State.PLAYING or state == State.COUNTDOWN:
 		pause()
 	elif state == State.PAUSED:
 		resume()
+	elif state == State.LAB:
+		exit_experiment()
 
 
+## A prototype has nothing to pause, so losing focus (the headset coming off,
+## say) just leaves it: whoever puts the headset on next starts at the list.
 func _on_focus_lost() -> void:
-	pause()
+	if state == State.LAB:
+		exit_experiment()
+	else:
+		pause()
 
 
 func _on_recenter_requested() -> void:
@@ -224,7 +258,10 @@ func _on_recenter_requested() -> void:
 
 func _process(delta: float) -> void:
 	_danger = maxf(_danger - delta * 1.8, 0.0)
-	Juice.instance.heat_target = float(multiplier() - 1) / float(MAX_MULTIPLIER - 1) if state == State.PLAYING else 0.0
+	if state == State.PLAYING:
+		Juice.instance.heat_target = float(multiplier() - 1) / float(MAX_MULTIPLIER - 1)
+	else:
+		Juice.instance.heat_target = lab.heat if state == State.LAB else 0.0
 	# The displayed score rolls up toward the real one instead of jumping.
 	var gap := absf(float(score) - _shown_score)
 	_shown_score = move_toward(_shown_score, float(score), maxf(gap * 9.0, 300.0) * Juice.real_delta(delta))
@@ -304,6 +341,9 @@ func _update_display() -> void:
 		State.PAUSED:
 			main_text = "PAUSED"
 			sub_text = Menu.format_score(roundi(_shown_score))
+		State.LAB:
+			main_text = lab.display_main
+			sub_text = lab.display_sub
 		_:
 			if mode.duration > 0.0:
 				var t := maxi(0, int(ceilf(time_left)))
@@ -320,6 +360,23 @@ func _update_display() -> void:
 
 
 # --- Bots -------------------------------------------------------------------
+
+## Makes sure at least [param count] bots exist and returns the new ones. The
+## game itself never needs more than BOT_POOL; a lab prototype can ask for more.
+func grow_bot_pool(count: int) -> Array[Bot]:
+	var added: Array[Bot] = []
+	while bots.size() < count:
+		var b := Bot.new()
+		b.name = "Bot%d" % bots.size()
+		b.look_provider = _bot_look_target
+		b.destroyed.connect(_on_bot_destroyed)
+		b.armor_cracked.connect(_on_bot_armor_cracked)
+		b.escaped.connect(_on_bot_escaped)
+		dome.add_child(b)
+		bots.append(b)
+		added.append(b)
+	return added
+
 
 func active_bot_count() -> int:
 	var n := 0
@@ -549,6 +606,12 @@ func _break_combo(pos: Vector3) -> void:
 		player.shake_display()
 		player.pulse_pattern_all([Vector3(0.0, 0.5, 0.05), Vector3(0.07, 0.3, 0.05), Vector3(0.07, 0.15, 0.05)])
 	streak = 0
+
+
+## Flashes the platform and the dome red: something just hurt.
+func alarm(amount := 1.0) -> void:
+	_danger = maxf(_danger, amount)
+	dome.danger = maxf(dome.danger, amount)
 
 
 func _lose_life(pos: Vector3) -> void:

@@ -10,6 +10,21 @@ For one way to turn a subset of this into a coherent game, see
 Written 2026-12-30, when the game was one arena with three score-attack
 modes (Blitz, Survival, Zen) and five bot types.
 
+## Already prototyped
+
+The Experimental Lab (**EXPERIMENTAL** on the main menu, added 2027-01-01)
+has rough, playable versions of some of these. They are there to find out
+whether an idea is fun, and are not finished features: none is balanced, and
+none has been played in a headset yet.
+
+| Prototype | Ideas from this page it tries |
+| --- | --- |
+| Mega-Mole | Boss fights (with the boss outside the dome, not in the core) |
+| Serpent | Drones: a target that leaves the hatches and flies. Chain: linked targets |
+| Dodge! | Shooter: bots that fire something you dodge or shoot down |
+| Arsenal | Chain lightning and a spread shot, from Power-ups. The black hole is new |
+| Bot Choir | New: the dome as a step sequencer. A relative of Rhythm |
+
 ## How to read the effort column
 
 | Mark | Meaning |

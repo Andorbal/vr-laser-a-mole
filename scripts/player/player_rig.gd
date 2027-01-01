@@ -10,6 +10,8 @@ signal focus_gained
 const DESKTOP_EYE_HEIGHT := 1.6
 const MOUSE_SENSITIVITY := 0.0025
 const PREFERRED_REFRESH_RATE := 90.0
+const LEAN_REACH := Vector2(0.55, 0.5) ## Desktop: how far the head leans sideways / ducks (m).
+const LEAN_SPEED := 3.5 ## Desktop: full leans per second.
 
 var xr_active := false
 var xr_interface: OpenXRInterface
@@ -21,6 +23,10 @@ var _yaw := 0.0
 var _pitch := 0.0
 var _kick := 0.0
 var _base_fov := 78.0
+var _lean := Vector2.ZERO
+## Desktop only: extra lean (x: -1 left .. 1 right, y: -1 ducked .. 0) added to
+## the keys, so tests can move the head the way a VR player would.
+var scripted_lean := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -159,13 +165,30 @@ func kick(amount: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if xr_active or _kick <= 0.0:
+	if xr_active:
 		return
-	_kick = maxf(_kick - Juice.real_delta(delta) * 5.0, 0.0)
+	var real := Juice.real_delta(delta)
+	_update_lean(real)
+	if _kick <= 0.0:
+		return
+	_kick = maxf(_kick - real * 5.0, 0.0)
 	# Offsets shift the frame without turning the camera, so aim stays true.
 	camera.h_offset = randf_range(-1.0, 1.0) * _kick * 0.006
 	camera.v_offset = randf_range(-1.0, 1.0) * _kick * 0.006
 	camera.fov = _base_fov + _kick * 1.2
+
+
+## Desktop stand-in for moving your head: A / D lean sideways, S ducks.
+func _update_lean(real_delta: float) -> void:
+	var want := scripted_lean
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		want.x += float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+		want.y -= float(Input.is_physical_key_pressed(KEY_S))
+	want = Vector2(clampf(want.x, -1.0, 1.0), clampf(want.y, -1.0, 0.0))
+	_lean = _lean.move_toward(want, real_delta * LEAN_SPEED)
+	# The camera never rolls, so its X axis is level: "sideways" as the player sees it.
+	var right := camera.basis.x
+	camera.position = Vector3(0.0, DESKTOP_EYE_HEIGHT, 0.0) + right * (_lean.x * LEAN_REACH.x) + Vector3.UP * (_lean.y * LEAN_REACH.y)
 
 
 func set_display(main_text: String, sub_text: String) -> void:

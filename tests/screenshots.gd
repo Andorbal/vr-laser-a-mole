@@ -4,10 +4,11 @@ extends Node
 ##
 ##   godot --path . res://tests/screenshots.tscn --fixed-fps 30 -- --shots=/abs/dir
 ##
-## Add --minimized after the "--" to keep the window out of the way, and
-## --reduced-flashes to render with that comfort option on.
+## Add --minimized after the "--" to keep the window out of the way,
+## --reduced-flashes to render with that comfort option on, and --lab-only to
+## render just the Experimental Lab.
 
-const WATCHDOG_SECONDS := 120.0
+const WATCHDOG_SECONDS := 240.0
 
 var _watchdog := WATCHDOG_SECONDS
 var _step := "start" ## What the script is doing, for the watchdog's report.
@@ -57,6 +58,13 @@ func _run() -> void:
 	game = main.get_node("Game")
 	player = main.get_node("Player")
 	await _frames(40)
+	if not OS.get_cmdline_user_args().has("--lab-only"):
+		await _game_shots()
+	await _lab_shots()
+	get_tree().quit()
+
+
+func _game_shots() -> void:
 	_aim(Vector3(0.0, -0.05, -1.0))
 	await _shot("menu")
 	(main.get_node("Menu") as Menu).show_options()
@@ -205,7 +213,172 @@ func _run() -> void:
 	game.quit_run()
 	await _wait(2.8)
 	await _shot("results_zen")
-	get_tree().quit()
+	game.go_to_menu()
+
+
+## The Experimental Lab: its menu, then a few staged moments from each prototype.
+func _lab_shots() -> void:
+	var menu := main.get_node("Menu") as Menu
+	var lab := main.get_node("Lab") as Lab
+	var blaster := player.blasters[0]
+	await _wait(0.8)
+	_aim(Vector3(0.0, -0.2, -1.0))
+	await _shot("lab_button")
+	menu.show_lab()
+	await _wait(0.8)
+	_aim(Vector3(0.0, -0.05, -1.0))
+	await _shot("lab_menu")
+
+	# --- MEGA-MOLE ---------------------------------------------------------
+	game.start_experiment(0)
+	var boss := lab.current as LabBoss
+	await _wait(0.5)
+	await _shot("lab_intro")
+	await _until(func() -> bool: return boss.phase == LabBoss.Phase.RISING, 5.0)
+	await _wait(0.45)
+	_aim(Vector3(0.0, 0.08, -1.0))
+	await _shot("boss_rising")
+	await _until(func() -> bool: return boss.phase == LabBoss.Phase.SHIELDED, 5.0)
+	await _wait(1.3)
+	await _shot("boss_shielded")
+	await _until(func() -> bool: return not lab.active_orbs().is_empty(), 8.0)
+	await _wait(1.6)
+	await _shot("boss_orb")
+	for cell: Bot in boss.cells.duplicate():
+		cell.on_shot(cell.head_global(), blaster)
+	await _wait(0.7)
+	await _shot("boss_stunned")
+	_aim(boss._boss.global_position - player.head_position())
+	for i in 3:
+		blaster.fire()
+		await _frames(4)
+	await _shot("boss_hit")
+	boss.hp = 1
+	blaster.fire()
+	await _wait(1.3)
+	_aim(Vector3(0.0, 0.14, -1.0))
+	await _shot("boss_dying")
+	await _wait(1.45)
+	await _shot("boss_finale")
+	await _wait(2.2)
+	await _shot("boss_defeated")
+	_aim(Vector3(0.0, -0.75, -0.66))
+	await _shot("lab_exit")
+	game.exit_experiment()
+
+	# --- SERPENT -----------------------------------------------------------
+	game.start_experiment(1)
+	var serpent := lab.current as LabSerpent
+	await _wait(4.2)
+	_aim(serpent._head.global_position - player.head_position())
+	await _shot("serpent")
+	var seg := serpent._segments[3]
+	_aim(seg.global_position - player.head_position())
+	blaster.fire()
+	await _frames(4)
+	await _shot("serpent_pop")
+	await _wait(1.5)
+	for s in serpent._segments:
+		if s.alive:
+			s.on_shot(s.global_position, blaster)
+			await _frames(3)
+	await _wait(0.5)
+	_aim(serpent._head.global_position - player.head_position())
+	await _shot("serpent_head")
+	game.exit_experiment()
+
+	# --- DODGE! ------------------------------------------------------------
+	game.start_experiment(2)
+	var dodge := lab.current as LabDodge
+	_aim(Vector3(0.0, 0.05, -1.0))
+	await _until(func() -> bool: return dodge._shooters.any(func(s: LabDodge.Shooter) -> bool: return s.bot != null and not s.fired and s.bot.state == Bot.State.UP), 8.0)
+	await _wait(0.45)
+	for s in dodge._shooters:
+		if s.bot and not s.fired:
+			_aim(s.bot.head_global() - player.head_position())
+	await _shot("dodge_charge")
+	await _until(func() -> bool: return not lab.active_orbs().is_empty(), 8.0)
+	await _wait(1.0)
+	_aim(lab.active_orbs()[0].global_position - player.head_position())
+	await _shot("dodge_orb")
+	await _until(func() -> bool: return lab.active_orbs().any(func(o: LabOrb) -> bool: return o.armored), 12.0)
+	await _wait(1.3)
+	for o in lab.active_orbs():
+		if o.armored:
+			_aim(o.global_position - player.head_position())
+	await _shot("dodge_spike")
+	await _until(func() -> bool: return dodge.hearts < LabDodge.HEARTS, 8.0)
+	await _frames(3)
+	await _shot("dodge_hit")
+	game.exit_experiment()
+
+	# --- ARSENAL -----------------------------------------------------------
+	game.start_experiment(3)
+	var arsenal := lab.current as LabArsenal
+	_aim(Vector3(0.0, 0.1, -1.0))
+	await _wait(4.5)
+	await _shot("arsenal")
+	_aim_at_front_bot()
+	blaster.fire()
+	await _frames(5)
+	await _shot("arsenal_chain")
+	arsenal.select(LabArsenal.Weapon.SCATTER)
+	await _wait(3.0)
+	_aim_at_front_bot()
+	blaster.fire()
+	await _frames(2)
+	await _shot("arsenal_scatter")
+	arsenal.select(LabArsenal.Weapon.BLACK_HOLE)
+	await _wait(3.0)
+	# Off to one side, so the swirl is seen against the sky and not the sun.
+	_aim(Vector3(-0.75, 0.3, -1.0))
+	blaster.fire()
+	await _wait(1.0)
+	await _shot("arsenal_hole")
+	await _until(func() -> bool: return arsenal._hole_t < 0.0, 6.0)
+	await _frames(4)
+	await _shot("arsenal_burst")
+	_aim(Vector3(0.0, -0.45, -1.0))
+	await _wait(0.6)
+	await _shot("arsenal_pods")
+	game.exit_experiment()
+
+	# --- BOT CHOIR ---------------------------------------------------------
+	game.start_experiment(4)
+	_aim(Vector3(0.0, 0.16, -1.0))
+	await _wait(3.6)
+	await _shot("choir")
+	_aim(Vector3(0.9, 0.2, -1.0))
+	await _wait(0.5)
+	await _shot("choir_side")
+	_aim(Vector3(0.0, -0.5, -1.0))
+	await _wait(0.4)
+	await _shot("choir_controls")
+	game.exit_experiment()
+	await _wait(0.6)
+	_aim(Vector3(0.0, -0.05, -1.0))
+	await _shot("lab_menu_again")
+
+
+## Points the camera at the bot nearest the middle of the front of the dome.
+func _aim_at_front_bot() -> void:
+	var best: Bot = null
+	var best_angle := INF
+	for b in game.bots:
+		if b.is_target_active() and b.kind != BotModel.Kind.BOMB:
+			var a := Vector3(0.0, 0.1, -1.0).angle_to(b.head_global() - player.head_position())
+			if a < best_angle:
+				best_angle = a
+				best = b
+	if best:
+		_aim(best.head_global() - player.head_position())
+
+
+func _until(cond: Callable, max_seconds: float) -> void:
+	var t := 0.0
+	while t < max_seconds and not cond.call():
+		await get_tree().process_frame
+		t += get_process_delta_time()
 
 
 func _frames(n: int) -> void:

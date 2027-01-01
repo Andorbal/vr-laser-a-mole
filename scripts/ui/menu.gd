@@ -1,7 +1,7 @@
 class_name Menu
 extends Node3D
-## All 3D menus: title screen, results, pause and options. Everything is shot
-## with the lasers, like the bots.
+## All 3D menus: title screen, results, pause, options and the Experimental
+## Lab's list of prototypes. Everything is shot with the lasers, like the bots.
 
 signal mode_chosen(mode: GameMode)
 signal recenter_requested
@@ -10,6 +10,7 @@ signal menu_requested
 signal resume_requested
 signal quit_run_requested ## QUIT RUN / FINISH on the pause menu.
 signal quit_requested ## QUIT on the main menu, after confirming.
+signal experiment_chosen(index: int) ## A card on the Experimental Lab page.
 ## The results ceremony reached its last beat: the rank letter has landed.
 ## [param rank] is "" in a mode without ranks.
 signal rank_revealed(rank: String, new_best: bool)
@@ -28,12 +29,14 @@ const RANK_SLAM := 0.16 ## How long the rank letter takes to slam down.
 const TALLY_INTERVAL := 0.055
 const VOLUME_STEP := 0.1
 const QUIT_CONFIRM_TIME := 3.0 ## Seconds the QUIT button stays armed.
+const LAB_CARD_STEP := 0.36 ## Radians between the lab's cards, which curve around the player.
 
 var _modes: Array[GameMode] = []
 var _main: Node3D
 var _results: Node3D
 var _pause: Node3D
 var _options: Node3D
+var _lab: Node3D
 var _options_return: Node3D ## The menu OPTIONS was opened from.
 var _mode_buttons: Array[Button3D] = []
 var _quit_button: Button3D
@@ -84,7 +87,9 @@ class VolumeRow:
 		bar.position.x = bar_x - bar_width * 0.5 * (1.0 - volume)
 
 
-func build(modes: Array[GameMode]) -> void:
+## [param experiments]: one entry per lab prototype, with "title", "blurb"
+## and "color" (see Lab.menu_entries).
+func build(modes: Array[GameMode], experiments: Array[Dictionary] = []) -> void:
 	_modes = modes
 	_main = Node3D.new()
 	_main.name = "Main"
@@ -98,10 +103,14 @@ func build(modes: Array[GameMode]) -> void:
 	_options = Node3D.new()
 	_options.name = "Options"
 	add_child(_options)
+	_lab = Node3D.new()
+	_lab.name = "Lab"
+	add_child(_lab)
 	_build_main()
 	_build_results()
 	_build_pause()
 	_build_options()
+	_build_lab(experiments)
 	show_main()
 
 
@@ -172,6 +181,9 @@ func _build_main() -> void:
 	options.pressed.connect(func(_b: Button3D) -> void: show_options())
 	_quit_button = _button(_main, "QUIT", "", Vector2(0.5, 0.15), Palette.RED, Vector3(0.56, 0.98, -BUTTON_DIST + 0.1), 40)
 	_quit_button.pressed.connect(_on_quit_pressed)
+	# Set apart below the rest: what is in there is not part of the game proper.
+	var lab := _button(_main, "EXPERIMENTAL", "prototypes and wild ideas", Vector2(0.92, 0.23), Palette.ORANGE, Vector3(0.0, 0.72, -BUTTON_DIST + 0.2), 54)
+	lab.pressed.connect(func(_b: Button3D) -> void: show_lab())
 
 	_build_bestiary()
 	_build_instructions()
@@ -281,6 +293,31 @@ func _build_options() -> void:
 	_refresh_options()
 
 
+## The Experimental Lab: one card per prototype, in an arc around the player.
+func _build_lab(experiments: Array[Dictionary]) -> void:
+	var head := Node3D.new()
+	_face_player(head, Vector3(0.0, 2.2, -3.0))
+	_lab.add_child(head)
+	_panel(head, Vector2(2.7, 0.52), Palette.ORANGE, 0.9)
+	var title := _label(head, "EXPERIMENTAL LAB", 150, GameFonts.title(), Color(1.0, 0.92, 0.8), Vector3(0.0, 0.06, 0.005))
+	title.outline_size = 26
+	title.outline_modulate = Color(1.0, 0.4, 0.05, 0.7)
+	_label(head, "PROTOTYPES     NOT THE REAL GAME     ANYTHING GOES", 46, GameFonts.display(), Palette.ORANGE.lightened(0.25), Vector3(0.0, -0.15, 0.005))
+	for i in experiments.size():
+		var info := experiments[i]
+		var color: Color = info["color"]
+		var angle := (float(i) - float(experiments.size() - 1) * 0.5) * LAB_CARD_STEP
+		var card := _button(_lab, info["title"], info["blurb"], Vector2(0.8, 0.62), color, _polar(angle, BUTTON_DIST, 1.4), 66)
+		card.name = "Experiment%d" % i
+		card.label.position.y = 0.15
+		card.sub_label.position.y = -0.07
+		var number := _label(card, "%02d" % (i + 1), 44, GameFonts.display(), color.lightened(0.4), Vector3(-0.31, 0.255, 0.004))
+		number.render_priority = 2
+		card.pressed.connect(func(_b: Button3D) -> void: experiment_chosen.emit(i))
+	var back := _button(_lab, "BACK", "", Vector2(0.5, 0.15), Palette.GREEN, Vector3(0.0, 0.9, -BUTTON_DIST + 0.15), 44)
+	back.pressed.connect(func(_b: Button3D) -> void: show_main())
+
+
 ## A button that sits on a panel (placed in the panel's own space, unlike
 ## _button, which turns each button toward the player).
 func _panel_button(root: Node3D, node_name: String, text: String, size: Vector2, color: Color, pos: Vector3, font_size: int) -> Button3D:
@@ -367,6 +404,12 @@ func show_main() -> void:
 	refresh_bests()
 
 
+func show_lab() -> void:
+	face_yaw(0.0)
+	_disarm_quit()
+	_show_only(_lab)
+
+
 ## [param finish]: the run can only end from here (Zen), so the last button
 ## finishes it and keeps the score instead of abandoning it.
 func show_pause(yaw: float, finish := false) -> void:
@@ -412,7 +455,7 @@ func hide_all() -> void:
 
 ## Shows one menu (or none) and replays its buttons' pop-in.
 func _show_only(group: Node3D) -> void:
-	for g: Node3D in [_main, _results, _pause, _options]:
+	for g: Node3D in [_main, _results, _pause, _options, _lab]:
 		_set_group(g, g == group)
 	if group:
 		_pop_buttons(group)

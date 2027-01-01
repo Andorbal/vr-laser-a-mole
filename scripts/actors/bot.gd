@@ -48,6 +48,7 @@ var _tick_timer := 0.0
 var _squash := 0.0 ## Spring displacement: > 0 stretched along the hatch, < 0 squashed.
 var _squash_v := 0.0
 var _duck := 0.0
+var _sing := 0.0 ## Seconds left of the singing face (see sing()).
 var _glint: MeshInstance3D ## Twinkle on golden bots.
 var _glint_t := 1.0
 
@@ -88,6 +89,7 @@ func spawn(h: Hatch, p_kind: BotModel.Kind, p_up_time: float, p_pre_time: float)
 	_squash = 0.0
 	_squash_v = 0.0
 	_duck = 0.0
+	_sing = 0.0
 	_tick_timer = 0.0
 	_glint.visible = false
 	_glint_t = 1.0
@@ -173,6 +175,29 @@ func startle() -> void:
 	_squash_v -= 2.5
 
 
+## Kicks the squash-and-stretch spring. Positive stretches the bot out of its
+## hatch, negative squashes it back.
+func bounce(velocity: float) -> void:
+	_squash_v += velocity
+
+
+## Bounces with happy eyes for a moment, as if singing a note.
+func sing() -> void:
+	if state != State.UP:
+		return
+	_sing = 0.2
+	_squash_v += 5.0
+	_flash = maxf(_flash, 0.3)
+	hatch.flash = maxf(hatch.flash, 0.7)
+
+
+## Removes the bot at once: no retreat, no explosion, and no destroyed or
+## escaped signal. For when something else takes over its visuals.
+func vanish() -> void:
+	if state != State.IDLE:
+		_release()
+
+
 ## Hides immediately (end of a round).
 func force_hide() -> void:
 	if state == State.IDLE or state == State.DYING:
@@ -193,6 +218,7 @@ func _process(delta: float) -> void:
 	_flash = maxf(_flash - delta * 5.0, 0.0)
 	_surprise = maxf(_surprise - delta, 0.0)
 	_duck = maxf(_duck - delta * 3.0, 0.0)
+	_sing = maxf(_sing - delta, 0.0)
 	# Damped spring (semi-implicit Euler; the step is clamped to stay stable).
 	var dt := minf(delta, 0.034)
 	_squash_v += (-SPRING_K * _squash - SPRING_C * _squash_v) * dt
@@ -289,6 +315,8 @@ func _update_face() -> void:
 		f = BotModel.FACE_DIZZY
 	elif _surprise > 0.0:
 		f = BotModel.FACE_SURPRISED
+	elif _sing > 0.0:
+		f = BotModel.FACE_HAPPY
 	elif hover_count > 0 and kind != BotModel.Kind.BOMB:
 		f = BotModel.FACE_SCARED
 	elif state == State.UP and time_left < TAUNT_TIME:

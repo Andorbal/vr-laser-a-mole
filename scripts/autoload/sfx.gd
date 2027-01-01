@@ -10,6 +10,7 @@ const SOUNDS: Array[StringName] = [
 	&"gold", &"armor", &"heal", &"life_lost", &"tick", &"go", &"countdown",
 	&"game_over", &"ui_select", &"ui_hover", &"expand", &"new_best", &"whoosh",
 	&"thump", &"orb", &"combo_lost", &"slam", &"tally", &"firework",
+	&"choir_kick", &"choir_snare", &"choir_hat", &"choir_bass", &"choir_voice", &"choir_bell",
 ]
 const POOL_3D := 20
 const POOL_2D := 8
@@ -214,6 +215,18 @@ func play_at(sound_name: StringName, pos: Vector3, volume_db := 0.0, pitch := 1.
 	p.volume_db = volume_db
 	p.pitch_scale = pitch
 	p.play()
+
+
+## Fades the music out. It stays off until the next play_music.
+func stop_music(fade := 0.4) -> void:
+	_music_name = &""
+	if _music_tween:
+		_music_tween.kill()
+	if not _music.playing:
+		return
+	_music_tween = create_tween()
+	_music_tween.tween_property(_music, "volume_db", -40.0, fade)
+	_music_tween.tween_callback(_music.stop)
 
 
 func play_music(track: StringName) -> void:

@@ -504,6 +504,50 @@ def sfx_firework():
     return fade_out(reverb(soft_clip(out, 1.6), 0.35, 1.4, 0.45), 0.2)
 
 
+# The Bot Choir experiment (scripts/lab/lab_choir.gd) plays these as
+# instruments. The three pitched ones are all an A, so the game can transpose
+# them together with pitch_scale.
+
+def sfx_choir_kick():
+    return fade_out(soft_clip(kick(int(0.32 * SR)), 1.6), 0.03)
+
+
+def sfx_choir_snare():
+    return fade_out(soft_clip(snare(int(0.24 * SR)), 1.4), 0.03)
+
+
+def sfx_choir_hat():
+    return fade_out(hat(int(0.09 * SR)), 0.01)
+
+
+def sfx_choir_bass():
+    """A round robot "bom" on A2."""
+    n = int(0.5 * SR)
+    f = note("A2")
+    pluck = additive(f, n, "saw", cutoff=sweep(1400.0, 260.0, n, 0.4), max_harm=40)
+    sub = sine(f, n) * 0.8
+    return fade_out(soft_clip(mix(pluck * 0.6, sub) * env_exp(n, 0.2, 0.004), 1.4), 0.05)
+
+
+def sfx_choir_voice():
+    """A bot singing "ah" on A3: a buzzy source through two vowel formants,
+    with a little vibrato that comes in after the attack."""
+    n = int(0.36 * SR)
+    t = time(0.36)[:n]
+    vibrato = 1.0 + 0.012 * np.sin(2 * np.pi * 6.5 * t) * np.clip(t / 0.12, 0.0, 1.0)
+    src = additive(note("A3") * vibrato, n, "saw", cutoff=5000.0, max_harm=50)
+    vowel = bandpass(src, 760.0, 5.0) * 1.0 + bandpass(src, 1220.0, 6.0) * 0.7 + bandpass(src, 2600.0, 8.0) * 0.25
+    return fade_out((vowel + src * 0.08) * env_adsr(n, 0.012, 0.07, 0.75, 0.12), 0.03)
+
+
+def sfx_choir_bell():
+    """A glassy bell on A5."""
+    n = int(0.7 * SR)
+    f = note("A5")
+    tone = bell(f, n, 0.28, 1.6) + sine(f * 2.0, n) * env_exp(n, 0.08, 0.001) * 0.2
+    return fade_out(reverb(tone, 0.18, 0.7, 0.22)[:int(0.9 * SR)], 0.08)
+
+
 SFX = {
     "shot": sfx_shot,
     "hit": sfx_hit,
@@ -532,6 +576,12 @@ SFX = {
     "slam": sfx_slam,
     "tally": sfx_tally,
     "firework": sfx_firework,
+    "choir_kick": sfx_choir_kick,
+    "choir_snare": sfx_choir_snare,
+    "choir_hat": sfx_choir_hat,
+    "choir_bass": sfx_choir_bass,
+    "choir_voice": sfx_choir_voice,
+    "choir_bell": sfx_choir_bell,
 }
 
 

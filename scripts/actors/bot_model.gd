@@ -30,6 +30,8 @@ var face_mesh: MeshInstance3D
 var helmet: MeshInstance3D
 var bulb: MeshInstance3D
 var _shell: MeshInstance3D
+var _collar: MeshInstance3D
+var _body: MeshInstance3D
 var _ears: Array[MeshInstance3D] = []
 var _ear_rings: Array[MeshInstance3D] = []
 var _helmet_tween: Tween
@@ -119,10 +121,10 @@ func _build() -> void:
 	helmet = Mat.add_mesh(head, _res("helmet"), _res("helmet_mat"), HELMET_POS)
 	helmet.rotation = HELMET_ROT
 
-	var collar := Mat.add_mesh(self, _res("collar"), _res("metal_mat"), Vector3(0.0, -0.05, 0.24))
-	collar.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-	var body := Mat.add_mesh(self, _res("body"), _res("body_mat"), Vector3(0.0, -0.05, 0.6))
-	body.rotation = Vector3(-PI * 0.5, 0.0, 0.0)
+	_collar = Mat.add_mesh(self, _res("collar"), _res("metal_mat"), Vector3(0.0, -0.05, 0.24))
+	_collar.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	_body = Mat.add_mesh(self, _res("body"), _res("body_mat"), Vector3(0.0, -0.05, 0.6))
+	_body.rotation = Vector3(-PI * 0.5, 0.0, 0.0)
 	_put_on_bot_layer(self)
 
 
@@ -196,3 +198,15 @@ func set_eye_alpha(a: float) -> void:
 
 func set_bulb_visible(on: bool) -> void:
 	bulb.visible = on
+
+
+## Replaces the shell's material until the next set_kind.
+func set_shell_material(material: Material) -> void:
+	_shell.material_override = material
+
+
+## Hides the collar and body that normally trail off into the hatch, leaving
+## a floating head (for bots that are not in a hatch).
+func set_body_visible(on: bool) -> void:
+	_collar.visible = on
+	_body.visible = on

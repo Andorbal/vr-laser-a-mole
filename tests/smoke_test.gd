@@ -482,6 +482,7 @@ func _lab_checks() -> void:
 	await _lab_dodge(lab)
 	await _lab_arsenal(lab)
 	await _lab_choir(lab)
+	await _lab_short_player(lab)
 
 	_check(lab.current == null, "no prototype is left running")
 	for e in lab.experiments:
@@ -506,6 +507,26 @@ func _enter(lab: Lab, title: String) -> Experiment:
 	_check(game.state == GameManager.State.LAB and lab.current != null and lab.current.title == title, "%s starts from its card" % title)
 	_check(_find_button("BACK") == null and _find_button("EXIT", false, lab) != null, "%s: the menu is gone and EXIT is up" % title)
 	return lab.current
+
+
+## A child's head height: the dome and the lab slide down to fit, but the
+## EXIT button must stay above the floor.
+func _lab_short_player(lab: Lab) -> void:
+	var dome: Dome = main.get_node("Dome")
+	player.scripted_lean = Vector2(0.0, -1.0)
+	await _wait_game_time(0.8)
+	var eye := player.head_position().y
+	_check(eye < 1.15, "ducked to a child's eye height (%.2f m)" % eye)
+	await _enter(lab, "ARSENAL")
+	_check(dome.position.y < -0.4, "the dome comes down to a short player (%.2f m)" % dome.position.y)
+	_check(is_equal_approx(lab.position.y, dome.position.y), "and the lab with it")
+	var exit_button := _find_button("EXIT", false, lab)
+	_check(exit_button != null and is_equal_approx(exit_button.global_position.y, Lab.EXIT_HEIGHT), "but EXIT stays above the floor (%.2f m)" % (exit_button.global_position.y if exit_button else -1.0))
+	await _shoot_button("EXIT", lab)
+	await _shoot_button("SURE?", lab)
+	_check(game.state == GameManager.State.MENU, "and a short player can shoot it")
+	player.scripted_lean = Vector2.ZERO
+	await _wait_game_time(0.8)
 
 
 func _lab_boss(lab: Lab) -> void:

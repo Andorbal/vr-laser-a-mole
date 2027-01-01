@@ -12,6 +12,7 @@ extends Node3D
 signal exit_requested
 
 const EXIT_CONFIRM_TIME := 3.0 ## Seconds the EXIT button stays armed.
+const EXIT_HEIGHT := 0.34 ## Metres above the floor, whatever the player's height.
 const BEAMS := 48
 const ORBS := 10
 
@@ -83,6 +84,9 @@ func start(index: int) -> void:
 	current = experiments[clampi(index, 0, experiments.size() - 1)]
 	# The dome slides to the player's head height, so everything here does too.
 	position.y = game.dome.position.y
+	# Except EXIT, which sits just above the floor: for a short player the
+	# slide would take it under.
+	_exit.position.y = EXIT_HEIGHT - position.y
 	heat = 0.0
 	display_main = current.title
 	display_sub = ""
@@ -199,7 +203,7 @@ func _build_ui() -> void:
 	# of the way of anything worth shooting at.
 	_exit = Button3D.new("EXIT", "", Vector2(0.58, 0.2), Palette.RED, 60)
 	_exit.name = "Exit"
-	_exit.position = Vector3(0.0, 0.34, -1.35)
+	_exit.position = Vector3(0.0, EXIT_HEIGHT, -1.35)
 	_exit.rotation = Vector3(-0.75, 0.0, 0.0)
 	_exit.pressed.connect(_on_exit_pressed)
 	_ui.add_child(_exit)

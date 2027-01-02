@@ -200,6 +200,7 @@ func _reconcile(delta: float) -> void:
 				game.spawn_bot(h, ROW_KINDS[h.row], 1.0e9, 0.1)
 				if h.bot:
 					h.bot.hp = 1 # Even the helmeted ones leave after one shot.
+					h.bot.beacon = false # A singer is not a target to hunt for.
 		elif not want and h.bot.state == Bot.State.UP:
 			h.bot.force_hide()
 

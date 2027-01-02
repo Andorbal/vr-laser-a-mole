@@ -106,9 +106,23 @@ func _game_checks() -> void:
 	await _options_checks()
 	await _quit_checks()
 
+	# Every mode says how much of the dome it uses, from the start of a run on.
+	var dome: Dome = main.get_node("Dome")
+	for m in game.modes:
+		var ordered := not m.reach.is_empty() and is_zero_approx(m.reach[0].at)
+		for i in range(1, m.reach.size()):
+			ordered = ordered and m.reach[i].at > m.reach[i - 1].at and m.reach[i].arc >= m.reach[i - 1].arc and m.reach[i].rows >= m.reach[i - 1].rows
+		_check(ordered, "%s lists the dome's reach from the start, each step wider than the last" % m.title)
+
 	# --- Blitz -------------------------------------------------------------
 	await _shoot_button("BLITZ")
 	_check(game.state == GameManager.State.COUNTDOWN, "BLITZ button starts the countdown")
+	var blitz := game.mode
+	_check(is_equal_approx(dome.sector_half, deg_to_rad(blitz.reach[0].arc * 0.5)) and dome.sector_half < PI * 0.5,
+			"blitz starts with only the front of the dome live (%d degrees)" % roundi(blitz.reach[0].arc))
+	var top := Dome.ROW_COUNTS.size() - 1
+	_check(not dome.powered_hatches().is_empty() and not dome.powered_hatches().any(func(h: Hatch) -> bool: return h.row == top),
+			"and nothing overhead (%d hatches live)" % dome.powered_hatches().size())
 	await _wait_game_time(2.6)
 	_check(game.state == GameManager.State.PLAYING, "countdown reaches PLAYING")
 	await _hunt(14.0, "04_blitz_early")
@@ -129,6 +143,12 @@ func _game_checks() -> void:
 	await _shoot_button("RESUME")
 	_check(game.state == GameManager.State.PLAYING, "RESUME button resumes")
 	await _hunt(28.0, "06_blitz_mid")
+	# (Checked while the run is on: the whole dome comes back with the results.)
+	var widest: GameMode.Reach = blitz.reach[blitz.reach.size() - 1]
+	_check(game.state == GameManager.State.PLAYING and game.mode.intensity_at(game.elapsed) > widest.at, "42 seconds in, blitz is on its last step")
+	_check(is_equal_approx(dome.sector_half, deg_to_rad(widest.arc * 0.5)) and dome.sector_rows == widest.rows,
+			"the dome has widened as far as blitz takes it (%d degrees)" % roundi(widest.arc))
+	_check(dome.sector_half < PI and not dome.hatch_at(1, 5).powered, "which is never all the way round behind you")
 	await _look_back()
 	await _shot("07_behind_you")
 	await _hunt(30.0, "08_blitz_late")
@@ -295,6 +315,22 @@ func _juice_checks() -> void:
 	_check(bot != null, "staged a bot for the near miss")
 	if bot == null:
 		return
+	# Finding it: its hatch lights a beacon, and no empty hatch looks like one.
+	_check(bot.hatch.halo > 0.9, "a bot that is out lights the beacon behind its hatch")
+	var empty: Hatch = null
+	for h in dome.hatches:
+		if h.powered and h.bot == null and h.glow <= 0.0:
+			empty = h
+	_check(empty != null and is_zero_approx(empty.halo) and not empty.color.is_equal_approx(bot.hatch.color),
+			"an empty hatch has none, and is not the color of a bot's")
+	# A bot behind you stays up longer than one in front, to give you time to turn.
+	_aim(Vector3.FORWARD)
+	await _frames(2)
+	var ahead := game.director._turn_allowance(dome.hatch_at(1, 0))
+	var behind := game.director._turn_allowance(dome.hatch_at(1, 5))
+	_check(ahead < 0.2 * Director.TURN_ALLOWANCE and behind > 0.8 * Director.TURN_ALLOWANCE,
+			"a bot behind you gets longer than one in front (+%.2f s against +%.2f s)" % [behind, ahead])
+
 	var to_bot := bot.head_global() - player.head_position()
 	_aim(to_bot + to_bot.cross(Vector3.UP).normalized() * 0.7)
 	await _frames(2)
@@ -331,6 +367,7 @@ func _juice_checks() -> void:
 		return
 	_aim(bomb.head_global() - player.head_position())
 	await _frames(2)
+	_check(is_zero_approx(bomb.hatch.halo), "a bomb gets no beacon")
 	hit = blaster.fire()
 	_check(hit != null and hit.target == bomb, "bomb is hit")
 	_check(Engine.time_scale < 0.5, "a bomb triggers a heavy hit-stop")

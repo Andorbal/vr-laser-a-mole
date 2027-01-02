@@ -32,6 +32,9 @@ var time_left := 0.0
 var time_fully_up := 0.0 ## Seconds spent fully up (for the reaction bonus).
 var hp := 1
 var points_scale := 1.0
+## Whether the hatch shows its beacon while this bot is out (see Hatch.halo).
+## Set by spawn: on for everything but bombs, which nobody should go looking for.
+var beacon := true
 var look_provider: Callable ## Returns a world point the eyes should follow.
 
 var _t := 0.0
@@ -95,6 +98,9 @@ func spawn(h: Hatch, p_kind: BotModel.Kind, p_up_time: float, p_pre_time: float)
 	_glint_t = 1.0
 	h.color = BotModel.eye_color_for(p_kind)
 	h.glow = 0.0
+	h.halo = 0.0
+	h.halo_phase = 0.0
+	beacon = p_kind != BotModel.Kind.BOMB
 	state = State.PRE
 	visible = true
 	_apply_pose()
@@ -230,6 +236,7 @@ func _process(delta: float) -> void:
 			var k := clampf(_t / pre_time, 0.0, 1.0)
 			hatch.telegraph = k
 			hatch.glow = k * 0.6
+			_set_halo(k)
 			if k > 0.45:
 				hatch.open_target = 1.0
 			_extend = 0.0
@@ -245,6 +252,7 @@ func _process(delta: float) -> void:
 			_extend = _ease_out_back(k)
 			hatch.telegraph = 0.0
 			hatch.glow = 1.0
+			_set_halo(1.0)
 			if _t >= RISE_TIME:
 				state = State.UP
 				_t = 0.0
@@ -254,6 +262,7 @@ func _process(delta: float) -> void:
 			_extend = 1.0 + sin(_t * 5.0 + _phase) * 0.025
 			hatch.glow = 0.8 + 0.2 * sin(_t * 6.0)
 			hatch.taunt = 1.0 if time_left < TAUNT_TIME else 0.0
+			_set_halo(1.0)
 			if kind == BotModel.Kind.BOMB:
 				# The fuse ticks faster, and the bomb throbs harder, as it runs out.
 				_tick_timer -= delta
@@ -272,6 +281,7 @@ func _process(delta: float) -> void:
 			_extend = _retreat_from * (1.0 - k * k)
 			hatch.taunt = 0.0
 			hatch.glow = 1.0 - k
+			_set_halo(1.0 - k)
 			if _t >= RETREAT_TIME:
 				_release()
 				return
@@ -284,10 +294,16 @@ func _process(delta: float) -> void:
 				var kk := (k - 0.25) / 0.75
 				_extend = 1.0 - kk * kk
 			hatch.glow = 1.0 - k
+			# Nothing left to shoot here: the beacon goes out at once.
+			_set_halo(1.0 - k * 4.0)
 			if _t >= DIE_TIME:
 				_release()
 				return
 	_apply_pose()
+
+
+func _set_halo(amount: float) -> void:
+	hatch.halo = clampf(amount, 0.0, 1.0) if beacon else 0.0
 
 
 func _apply_pose() -> void:

@@ -2,11 +2,14 @@ class_name Director
 extends RefCounted
 ## Decides when, where and what pops out. Difficulty rises by spawning more
 ## often, keeping more bots out at once, shortening how long they stay up,
-## mixing in trickier bots, powering more of the dome (front -> all around),
+## mixing in trickier bots, powering more of the dome (see GameMode.reach),
 ## and throwing in the occasional pattern event.
 
-const SECTORS: Array[float] = [1.3, 2.2, PI] ## Half-angles of the active dome.
-const STAGE_AT: Array[float] = [0.0, 0.17, 0.4] ## Intensity where each sector unlocks.
+const UP_TIME_GENTLE := 3.0 ## Seconds a bot stays up at intensity 0...
+const UP_TIME_FRANTIC := 1.6 ## ...and at intensity 1.
+## Extra seconds up for a bot that pops out directly behind the player, who
+## has to turn around to find it. Bots part of the way round get a share.
+const TURN_ALLOWANCE := 1.2
 
 var game: GameManager
 var attract := false ## Gentle demo mode behind the menus.
@@ -14,7 +17,7 @@ var rng := RandomNumberGenerator.new()
 
 var _spawn_timer := 0.8
 var _event_timer := 16.0
-var _stage := 0
+var _reach := 0 ## Index into the mode's reach list.
 var _queue: Array[Dictionary] = []
 
 
@@ -28,8 +31,11 @@ func reset(p_attract: bool) -> void:
 	_queue.clear()
 	_spawn_timer = 1.2 if p_attract else 0.6
 	_event_timer = rng.randf_range(14.0, 18.0)
-	_stage = SECTORS.size() - 1 if p_attract else 0
-	game.dome.set_sector(SECTORS[_stage], false)
+	_reach = 0
+	if p_attract or game.mode == null:
+		game.dome.set_sector(PI, false)
+	else:
+		_apply_reach(game.mode.reach[0], false)
 
 
 func update(delta: float, k: float) -> void:
@@ -43,19 +49,17 @@ func update(delta: float, k: float) -> void:
 		if float(q["t"]) <= 0.0:
 			var h: Hatch = q["hatch"]
 			if h.is_free():
-				game.spawn_bot(h, q["kind"], float(q["up"]), 0.3)
+				game.spawn_bot(h, q["kind"], float(q["up"]) + _turn_allowance(h), 0.3)
 			_queue.remove_at(i)
 
 	# Open up more of the dome as things heat up.
-	if not attract:
-		var stage := 0
-		for s in STAGE_AT.size():
-			if kc >= STAGE_AT[s]:
-				stage = s
-		if stage > _stage:
-			_stage = stage
-			game.dome.set_sector(SECTORS[stage], true)
-			game.on_dome_expanded(stage == SECTORS.size() - 1)
+	if not attract and game.mode:
+		var index := game.mode.reach_index_at(kc)
+		if index > _reach:
+			_reach = index
+			var reach := game.mode.reach[index]
+			_apply_reach(reach, true)
+			game.on_dome_expanded(reach.is_whole_dome())
 
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
@@ -75,12 +79,23 @@ func update(delta: float, k: float) -> void:
 			_start_event()
 
 
+func _apply_reach(reach: GameMode.Reach, animate: bool) -> void:
+	game.dome.set_sector(deg_to_rad(reach.arc * 0.5), animate, reach.rows)
+
+
+## Seconds to add to a bot's time up in [param h], for how far the player
+## has to turn to see it: none straight ahead, TURN_ALLOWANCE directly behind.
+func _turn_allowance(h: Hatch) -> float:
+	var to_hatch := h.mouth_global(game.dome) - game.player.head_position()
+	return TURN_ALLOWANCE * game.player.head_forward().angle_to(to_hatch) / PI
+
+
 func _spawn_one(kc: float, over: float) -> void:
-	var h := _pick_hatch(kc)
+	var h := _pick_hatch()
 	if h == null:
 		return
 	var kind := _pick_kind(kc)
-	var up := lerpf(2.5, 1.05, kc) / (1.0 + over * 0.6)
+	var up := lerpf(UP_TIME_GENTLE, UP_TIME_FRANTIC, kc) / (1.0 + over * 0.6)
 	var pre := lerpf(0.45, 0.28, kc)
 	match kind:
 		BotModel.Kind.GOLDEN:
@@ -89,10 +104,11 @@ func _spawn_one(kc: float, over: float) -> void:
 			up *= 1.15
 		BotModel.Kind.MEDIC:
 			up *= 0.85
+	up = maxf(up, 0.7) + _turn_allowance(h)
 	if attract:
 		up = 3.2
 		pre = 0.5
-	game.spawn_bot(h, kind, maxf(up, 0.7), pre)
+	game.spawn_bot(h, kind, up, pre)
 
 
 func _pick_kind(kc: float) -> BotModel.Kind:
@@ -118,22 +134,16 @@ func _pick_kind(kc: float) -> BotModel.Kind:
 	return BotModel.Kind.NORMAL
 
 
-## Random free hatch; later on, hatches behind the player are favoured a bit.
-func _pick_hatch(kc: float) -> Hatch:
+## Random free hatch. Where the player is looking makes no difference: bots
+## behind you are hard enough to find without being favoured.
+func _pick_hatch() -> Hatch:
 	var candidates: Array[Hatch] = []
 	var weights: Array[float] = []
 	var total := 0.0
-	var fwd := game.player.head_forward()
-	fwd.y = 0.0
-	if fwd.length() < 0.01:
-		fwd = Vector3.FORWARD
-	fwd = fwd.normalized()
 	for h in game.dome.hatches:
 		if not h.is_free():
 			continue
-		var dir := Dome.dir_from(0.0, h.azimuth)
-		var away := acos(clampf(dir.dot(fwd), -1.0, 1.0)) / PI
-		var w := 1.0 + (0.7 * away if kc > 0.35 else 0.0)
+		var w := 1.0
 		# Neck saver: the top row is used less often.
 		if h.row == Dome.ROW_COUNTS.size() - 1:
 			w *= 0.55
@@ -171,7 +181,7 @@ func _start_event() -> void:
 		game.announce_event("SURROUNDED!", Palette.MAGENTA)
 	else:
 		for i in 3:
-			var h := _pick_hatch(1.0)
+			var h := _pick_hatch()
 			if h:
 				_queue_spawn(h, BotModel.Kind.GOLDEN, 0.3 * float(i), 1.3)
 		game.announce_event("GOLD RUSH!", Palette.GOLD)

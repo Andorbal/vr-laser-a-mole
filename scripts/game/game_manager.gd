@@ -1,7 +1,9 @@
 class_name GameManager
 extends Node
 ## Runs the game: menus -> countdown -> play -> results, scoring, combos,
-## lives, and all the feedback that makes hits feel great.
+## lives, and all the feedback that makes hits feel great. A run is either an
+## arcade mode (GameMode) or a campaign stage (Stage, which is a GameMode with
+## a goal and stars).
 
 ## LAB: a prototype from the Experimental Lab has the arena (see Lab). Bots
 ## still pop and explode, but nothing here spawns them or keeps score.
@@ -14,6 +16,8 @@ const QUICK_WINDOW := 0.8 ## Seconds after popping up that earn a reaction bonus
 const NEAR_MISS := 0.95 ## A beam passing this close (m) to a bot makes it flinch.
 const STARTLE_RADIUS := 2.6 ## Bots this close (m) to an explosion look shocked.
 const FLOOR_CENTER := Vector3(0.0, 0.07, 0.0) ## Just above the platform.
+const BRIEFING_TIME := 2.4 ## Seconds a stage's goal is shown before its countdown.
+const BOSS_RESULTS_DELAY := 2.8 ## Seconds of fireworks between a boss dying and the results.
 
 var dome: Dome
 var player: PlayerRig
@@ -25,6 +29,10 @@ var platform_mat: ShaderMaterial
 var lab: Lab
 var modes: Array[GameMode] = []
 var mode: GameMode
+var last_mode: GameMode ## What PLAY AGAIN and RETRY start: the last mode or stage begun.
+## The stage being played as a boss fight. The fight itself runs in the lab
+## (state LAB, no mode); this is what makes it a stage with results.
+var boss_stage: Stage
 var state := State.MENU
 var bots: Array[Bot] = []
 var director: Director
@@ -41,6 +49,7 @@ var shots_hit := 0
 var spawned := 0
 var whacked := 0
 var escapes := 0
+var shots_left := 0 ## In a sharpshooter stage.
 
 var _countdown := 0.0
 var _countdown_step := 0
@@ -50,6 +59,12 @@ var _shown_score := 0.0 ## What the blaster screens show; rolls toward the score
 var _fireworks_left := 0
 var _firework_timer := 0.0
 var _firework_yaw := 0.0
+var _briefed := false
+var _target_reached := false
+var _boss_results_in := 0.0
+var _boss_value := 0.0
+var _result_main := "" ## What the blasters show on a stage's results.
+var _result_sub := ""
 
 
 func setup(p_dome: Dome, p_player: PlayerRig, p_menu: Menu, p_announcer: Announcer, p_hud: HudArrows, p_radar: Radar, p_platform_mat: ShaderMaterial, p_lab: Lab) -> void:
@@ -74,13 +89,17 @@ func setup(p_dome: Dome, p_player: PlayerRig, p_menu: Menu, p_announcer: Announc
 
 	lab.setup(self)
 	lab.exit_requested.connect(exit_experiment)
-	menu.build(modes, lab.menu_entries())
+	lab.completed.connect(_on_experiment_completed)
+	menu.build(modes, lab.menu_entries(), Campaign.stages())
 	menu.experiment_chosen.connect(start_experiment)
 	menu.mode_chosen.connect(start_mode)
+	menu.stage_chosen.connect(start_mode)
+	menu.campaign_requested.connect(go_to_campaign)
+	menu.stars_revealed.connect(_on_stars_revealed)
 	menu.recenter_requested.connect(_on_recenter_requested)
 	menu.quit_run_requested.connect(quit_run)
 	menu.quit_requested.connect(quit_game)
-	menu.play_again_requested.connect(func() -> void: start_mode(mode))
+	menu.play_again_requested.connect(func() -> void: start_mode(last_mode))
 	menu.menu_requested.connect(go_to_menu)
 	menu.resume_requested.connect(resume)
 	menu.rank_revealed.connect(_on_rank_revealed)
@@ -94,6 +113,8 @@ func setup(p_dome: Dome, p_player: PlayerRig, p_menu: Menu, p_announcer: Announc
 func go_to_menu() -> void:
 	state = State.MENU
 	mode = null
+	boss_stage = null
+	_boss_results_in = 0.0
 	_fireworks_left = 0
 	Juice.instance.reset()
 	Sfx.set_muffled(false)
@@ -104,10 +125,23 @@ func go_to_menu() -> void:
 	_update_display()
 
 
+## The main menu, on the campaign's list of stages.
+func go_to_campaign() -> void:
+	go_to_menu()
+	menu.show_campaign()
+
+
+## Starts an arcade mode or a campaign stage.
 func start_mode(m: GameMode) -> void:
 	if m == null:
 		return
+	last_mode = m
+	var stage := m as Stage
+	if stage and stage.goal == Stage.Goal.BOSS:
+		_start_boss(stage)
+		return
 	mode = m
+	boss_stage = null
 	score = 0
 	streak = 0
 	best_streak = 0
@@ -119,6 +153,9 @@ func start_mode(m: GameMode) -> void:
 	spawned = 0
 	whacked = 0
 	escapes = 0
+	shots_left = stage.shots if stage else 0
+	_target_reached = false
+	_result_main = ""
 	_last_second = -1
 	_shown_score = 0.0
 	_fireworks_left = 0
@@ -130,7 +167,9 @@ func start_mode(m: GameMode) -> void:
 	dome.fit_to_head_height(player.head_position().y)
 	director.reset(false)
 	state = State.COUNTDOWN
-	_countdown = 0.0
+	# A stage says what it wants before counting down.
+	_countdown = -BRIEFING_TIME if stage else 0.0
+	_briefed = false
 	_countdown_step = 0
 	Sfx.play_music(&"music_game")
 	_update_display()
@@ -171,6 +210,8 @@ func quit_run() -> void:
 		Sfx.set_muffled(false)
 		state = State.PLAYING
 		end_run("NICE RUN!")
+	elif mode is Stage:
+		go_to_campaign()
 	else:
 		go_to_menu()
 
@@ -185,21 +226,114 @@ func end_run(title: String) -> void:
 		return
 	state = State.RESULTS
 	_hide_all_bots()
-	var new_best := Save.submit_score(mode.id, score)
+	var stage := mode as Stage
+	if stage:
+		_show_stage_results(stage, _stage_won(stage), _stage_value(stage), title)
+	else:
+		var new_best := Save.submit_score(mode.id, score)
+		menu.show_results(_player_yaw(), title, mode, score, new_best, _run_stats())
+	_results_flourish(mode.color)
+
+
+func _run_stats() -> String:
 	var accuracy := 0 if shots == 0 else roundi(100.0 * float(shots_hit) / float(shots))
 	var whack_pct := 0 if spawned == 0 else roundi(100.0 * float(whacked) / float(spawned))
-	var stats := "WHACKED %d / %d (%d%%)   ACCURACY %d%%   BEST COMBO %d" % [whacked, spawned, whack_pct, accuracy, best_streak]
-	menu.show_results(_player_yaw(), title, mode, score, new_best, stats)
+	return "WHACKED %d / %d (%d%%)   ACCURACY %d%%   BEST COMBO %d" % [whacked, spawned, whack_pct, accuracy, best_streak]
+
+
+## What every results screen arrives with, whatever was being played.
+func _results_flourish(color: Color) -> void:
 	Sfx.play(&"game_over", 1.0)
 	player.pulse_all(0.6, 0.3)
 	# The final moment hangs in slow motion while the results fly in.
 	Juice.instance.hitstop(0.25, 0.45, true)
-	Juice.instance.shock(mode.color, 1.0)
-	Fx.instance.ring(FLOOR_CENTER, mode.color, 9.0, 0.8, Vector3.UP)
+	Juice.instance.shock(color, 1.0)
+	Fx.instance.ring(FLOOR_CENTER, color, 9.0, 0.8, Vector3.UP)
 	dome.boost = maxf(dome.boost, 0.8)
 	director.reset(true)
 	Sfx.play_music(&"music_menu")
 	_update_display()
+
+
+# --- Campaign stages ----------------------------------------------------------
+
+## Whether the run that just ended met the stage's goal.
+func _stage_won(stage: Stage) -> bool:
+	match stage.goal:
+		Stage.Goal.SCORE:
+			return score >= stage.target
+		Stage.Goal.HOLD_OUT:
+			return lives > 0
+	return whacked >= stage.roster_size()
+
+
+## The run's value on the measure the stage's stars are given for.
+func _stage_value(stage: Stage) -> float:
+	match stage.goal:
+		Stage.Goal.SCORE:
+			return float(score)
+		Stage.Goal.HOLD_OUT:
+			return float(lives)
+		Stage.Goal.SHARPSHOOTER:
+			return float(shots_left)
+	return elapsed
+
+
+## Saves a finished stage and puts its results up. [param value] is on the
+## stage's measure (see Stage.Goal); [param title] is only used for a loss.
+func _show_stage_results(stage: Stage, won: bool, value: float, title: String) -> void:
+	var stars := stage.stars_for(value) if won else 0
+	var new_best := won and Save.submit_stage(stage.id, stars, value, stage.lower_is_better())
+	var detail := ""
+	if won:
+		detail = stage.measure_text(value)
+	else:
+		match stage.goal:
+			Stage.Goal.SCORE:
+				detail = "%s OF %s" % [Menu.format_score(score), Menu.format_score(stage.target)]
+			Stage.Goal.HOLD_OUT:
+				detail = "%d SECONDS TO GO" % ceili(time_left)
+			_:
+				detail = Stage.count_text(stage.roster_size() - whacked, "BOT LEFT", "BOTS LEFT")
+	var stats := "" if stage.goal == Stage.Goal.BOSS else _run_stats()
+	_result_main = "FAILED" if not won else Stage.count_text(stars, "STAR", "STARS")
+	_result_sub = stage.title
+	menu.show_stage_results(_player_yaw(), stage, "STAGE CLEAR!" if won else title, stars, detail, new_best, stats)
+
+
+## A boss stage. The fight is the lab's Mega-Mole, in the part of the dome the
+## stage allows; the results are the campaign's.
+func _start_boss(stage: Stage) -> void:
+	state = State.LAB
+	mode = null
+	boss_stage = stage
+	_boss_results_in = 0.0
+	_result_main = ""
+	_fireworks_left = 0
+	Juice.instance.reset()
+	Sfx.set_muffled(false)
+	_hide_all_bots()
+	menu.hide_all()
+	dome.fit_to_head_height(player.head_position().y)
+	director.reset(true)
+	dome.set_sector(deg_to_rad(stage.reach[0].arc * 0.5), false, stage.reach[0].rows)
+	lab.start(lab.boss_index(), stage)
+	_update_display()
+
+
+func _on_experiment_completed(_experiment: Experiment, value: float) -> void:
+	if state == State.LAB and boss_stage:
+		_boss_value = value
+		_boss_results_in = BOSS_RESULTS_DELAY
+
+
+func _finish_boss() -> void:
+	var stage := boss_stage
+	lab.stop()
+	state = State.RESULTS
+	_hide_all_bots()
+	_show_stage_results(stage, true, _boss_value, "")
+	_results_flourish(stage.color)
 
 
 # --- Experimental lab ---------------------------------------------------------
@@ -221,13 +355,17 @@ func start_experiment(index: int) -> void:
 	_update_display()
 
 
-## Back to the lab's list of prototypes.
+## Back to the lab's list of prototypes, or from a boss stage to the campaign.
 func exit_experiment() -> void:
 	if state != State.LAB:
 		return
+	var was_stage := boss_stage != null
 	lab.stop()
-	go_to_menu()
-	menu.show_lab()
+	if was_stage:
+		go_to_campaign()
+	else:
+		go_to_menu()
+		menu.show_lab()
 
 
 func _on_menu_pressed() -> void:
@@ -276,10 +414,24 @@ func _process(delta: float) -> void:
 			_update_countdown(delta)
 		State.PLAYING:
 			_update_playing(delta)
+		State.LAB:
+			if _boss_results_in > 0.0:
+				_boss_results_in -= delta
+				if _boss_results_in <= 0.0:
+					_finish_boss()
 	_update_display()
 
 
 func _update_countdown(delta: float) -> void:
+	if _countdown < 0.0:
+		if not _briefed:
+			_briefed = true
+			var stage := mode as Stage
+			announcer.announce(stage.title, stage.color, BRIEFING_TIME, stage.briefing.to_upper())
+			Sfx.play(&"whoosh", -3.0)
+			Juice.instance.shock(stage.color, 0.5)
+		_countdown = minf(_countdown + delta, 0.0)
+		return
 	_countdown += delta
 	var step := int(_countdown / 0.75)
 	if step != _countdown_step or _countdown <= delta:
@@ -307,6 +459,21 @@ func _update_countdown(delta: float) -> void:
 func _update_playing(delta: float) -> void:
 	elapsed += delta
 	director.update(delta, mode.intensity_at(elapsed))
+	var stage := mode as Stage
+	if stage:
+		if stage.uses_roster():
+			# The win is checked first: the last shot allowed may be the one that does it.
+			if whacked >= stage.roster_size():
+				end_run("STAGE CLEAR!")
+				return
+			if stage.goal == Stage.Goal.SHARPSHOOTER and shots_left <= 0:
+				end_run("OUT OF SHOTS")
+				return
+		elif stage.goal == Stage.Goal.SCORE and not _target_reached and score >= stage.target:
+			_target_reached = true
+			announcer.announce("TARGET REACHED!", Palette.GOLD, 1.1, "KEEP GOING FOR MORE STARS")
+			Sfx.play(&"new_best", -4.0)
+			Juice.instance.shock(Palette.GOLD, 0.6)
 	if mode.duration > 0.0:
 		time_left -= delta
 		var sec := int(ceilf(time_left))
@@ -336,8 +503,8 @@ func _update_display() -> void:
 			main_text = "READY"
 			sub_text = "shoot a mode"
 		State.RESULTS:
-			main_text = Menu.format_score(score)
-			sub_text = "final score"
+			main_text = Menu.format_score(score) if _result_main == "" else _result_main
+			sub_text = "final score" if _result_main == "" else _result_sub
 		State.PAUSED:
 			main_text = "PAUSED"
 			sub_text = Menu.format_score(roundi(_shown_score))
@@ -345,6 +512,7 @@ func _update_display() -> void:
 			main_text = lab.display_main
 			sub_text = lab.display_sub
 		_:
+			var stage := mode as Stage
 			if mode.duration > 0.0:
 				var t := maxi(0, int(ceilf(time_left)))
 				main_text = "%d:%02d" % [floori(t / 60.0), t % 60]
@@ -353,8 +521,21 @@ func _update_display() -> void:
 			else:
 				main_text = Menu.format_score(roundi(_shown_score))
 			sub_text = Menu.format_score(roundi(_shown_score)) if mode.lives > 0 or mode.duration > 0.0 else ""
+			# A stage shows what its goal is about, which is not always the score.
+			var shows_score := true
+			if stage:
+				shows_score = stage.goal == Stage.Goal.SCORE
+				match stage.goal:
+					Stage.Goal.HOLD_OUT:
+						sub_text = "LIVES %d" % lives
+					Stage.Goal.CLEAR:
+						main_text = "%d LEFT" % (stage.roster_size() - whacked)
+						sub_text = Experiment.format_time(elapsed)
+					Stage.Goal.SHARPSHOOTER:
+						main_text = "SHOTS %d" % shots_left
+						sub_text = Stage.count_text(stage.roster_size() - whacked, "BOT LEFT", "BOTS LEFT")
 			var mult := multiplier()
-			if mult > 1:
+			if mult > 1 and shows_score:
 				sub_text += ("  " if sub_text != "" else "") + "x%d" % mult
 	player.set_display(main_text, sub_text)
 
@@ -572,6 +753,7 @@ func _on_bot_escaped(bot: Bot) -> void:
 	if bot.kind == BotModel.Kind.BOMB:
 		return
 	escapes += 1
+	director.requeue(bot.kind)
 	var pos := bot.head_global()
 	_break_combo(pos)
 	if mode.lives > 0 and (bot.kind == BotModel.Kind.NORMAL or bot.kind == BotModel.Kind.ARMORED):
@@ -580,6 +762,9 @@ func _on_bot_escaped(bot: Bot) -> void:
 
 func _on_fired(blaster: Blaster, hit: Targeting.Hit) -> void:
 	var counts := state == State.PLAYING
+	var stage := mode as Stage
+	if counts and stage and stage.goal == Stage.Goal.SHARPSHOOTER:
+		shots_left = maxi(shots_left - 1, 0)
 	if hit.target is Bot:
 		if counts and (hit.target as Bot).kind != BotModel.Kind.BOMB:
 			shots += 1
@@ -682,6 +867,25 @@ func _on_rank_revealed(rank: String, new_best: bool) -> void:
 		for side in [-1.0, 1.0]:
 			var from: Vector3 = FLOOR_CENTER + ahead * 2.3 + right * (1.7 * float(side)) + Vector3.UP * 0.3
 			Fx.instance.confetti(from, Vector3.UP * 2.0 - right * (0.5 * float(side)), Color(0.0, 0.0, 0.0, 0.0), 1.3)
+
+
+## The last star has landed on a stage's results.
+func _on_stars_revealed(stars: int, new_best: bool) -> void:
+	if state != State.RESULTS or stars <= 0:
+		return
+	var c := Palette.GOLD
+	Juice.instance.shock(c, 0.6 + 0.13 * float(stars))
+	Fx.instance.ring(FLOOR_CENTER, c, 8.0, 0.7, Vector3.UP)
+	dome.boost = maxf(dome.boost, 0.7)
+	player.pulse_pattern_all([Vector3(0.0, 1.0, 0.09), Vector3(0.14, 0.4, 0.05)])
+	if new_best:
+		Sfx.play(&"new_best", 1.0)
+	# Three stars, or a first win, earn the fireworks.
+	var shells := 6 if stars >= 3 else (3 if new_best else 0)
+	if shells > 0:
+		_fireworks_left = shells
+		_firework_timer = 0.25
+		_firework_yaw = _player_yaw()
 
 
 func _update_fireworks(delta: float) -> void:

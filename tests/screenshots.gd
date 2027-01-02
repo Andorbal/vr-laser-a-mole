@@ -60,6 +60,7 @@ func _run() -> void:
 	await _frames(40)
 	if not OS.get_cmdline_user_args().has("--lab-only"):
 		await _game_shots()
+		await _campaign_shots()
 	await _lab_shots()
 	get_tree().quit()
 
@@ -214,6 +215,50 @@ func _game_shots() -> void:
 	game.quit_run()
 	await _wait(2.8)
 	await _shot("results_zen")
+	game.go_to_menu()
+
+
+## The campaign: its list of stages part-way through, and one stage from
+## briefing to results, won and lost.
+func _campaign_shots() -> void:
+	_step = "campaign"
+	var stages := Campaign.stages()
+	Save.submit_stage(stages[0].id, 3, 14.0, true)
+	Save.submit_stage(stages[1].id, 2, 9200.0, false)
+	Save.submit_stage(stages[2].id, 1, 7000.0, false)
+	game.go_to_menu()
+	await _wait(0.8)
+	_aim(Vector3(0.0, -0.05, -1.0))
+	await _shot("menu_progress")
+	game.go_to_campaign()
+	await _wait(0.8)
+	_aim(Vector3(0.0, -0.03, -1.0))
+	await _shot("campaign")
+	var hats := stages[3]
+	game.start_mode(hats)
+	await _wait(1.0)
+	await _shot("stage_briefing")
+	await _wait(GameManager.BRIEFING_TIME + 4.0)
+	_aim(Vector3(0.0, 0.05, -1.0))
+	await _shot("stage_play")
+	# Won with shots to spare: two stars.
+	game.shots_left = 5
+	game.shots = hats.shots - 5
+	game.shots_hit = 18
+	game.spawned = hats.roster_size() + 1
+	game.best_streak = 11
+	game.whacked = hats.roster_size()
+	_aim(Vector3(0.0, -0.05, -1.0))
+	await _wait(0.9)
+	await _shot("stage_results_landing")
+	await _wait(2.0)
+	await _shot("stage_results")
+	# Lost: out of shots.
+	game.start_mode(hats)
+	await _wait(GameManager.BRIEFING_TIME + 3.5)
+	game.shots_left = 0
+	await _wait(2.5)
+	await _shot("stage_failed")
 	game.go_to_menu()
 
 

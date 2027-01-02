@@ -19,6 +19,8 @@ var _spawn_timer := 0.8
 var _event_timer := 16.0
 var _reach := 0 ## Index into the mode's reach list.
 var _queue: Array[Dictionary] = []
+var _roster: Array[BotModel.Kind] = [] ## Bots still to come, in a stage with a fixed set.
+var _uses_roster := false
 
 
 func _init(p_game: GameManager) -> void:
@@ -32,10 +34,39 @@ func reset(p_attract: bool) -> void:
 	_spawn_timer = 1.2 if p_attract else 0.6
 	_event_timer = rng.randf_range(14.0, 18.0)
 	_reach = 0
+	_roster.clear()
+	_uses_roster = false
 	if p_attract or game.mode == null:
 		game.dome.set_sector(PI, false)
+		return
+	_apply_reach(game.mode.reach[0], false)
+	if game.mode.rng_seed != 0:
+		rng.seed = game.mode.rng_seed
 	else:
-		_apply_reach(game.mode.reach[0], false)
+		rng.randomize()
+	var stage := game.mode as Stage
+	if stage and stage.uses_roster():
+		_uses_roster = true
+		for kind: BotModel.Kind in stage.roster:
+			for i in int(stage.roster[kind]):
+				_roster.append(kind)
+		# Shuffled with the stage's own dice, so the order is the same every time.
+		for i in range(_roster.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp := _roster[i]
+			_roster[i] = _roster[j]
+			_roster[j] = tmp
+
+
+## A bot from the roster got away: it will be back.
+func requeue(kind: BotModel.Kind) -> void:
+	if _uses_roster:
+		_roster.insert(0, kind)
+
+
+## Bots of the roster that have not come out yet.
+func roster_left() -> int:
+	return _roster.size()
 
 
 func update(delta: float, k: float) -> void:
@@ -91,10 +122,12 @@ func _turn_allowance(h: Hatch) -> float:
 
 
 func _spawn_one(kc: float, over: float) -> void:
+	if _uses_roster and _roster.is_empty():
+		return
 	var h := _pick_hatch()
 	if h == null:
 		return
-	var kind := _pick_kind(kc)
+	var kind: BotModel.Kind = _roster.pop_back() if _uses_roster else _pick_kind(kc)
 	var up := lerpf(UP_TIME_GENTLE, UP_TIME_FRANTIC, kc) / (1.0 + over * 0.6)
 	var pre := lerpf(0.45, 0.28, kc)
 	match kind:
@@ -115,6 +148,13 @@ func _pick_kind(kc: float) -> BotModel.Kind:
 	if attract:
 		return BotModel.Kind.GOLDEN if rng.randf() < 0.1 else BotModel.Kind.NORMAL
 	var mode := game.mode
+	if mode is Stage or not mode.odds.is_empty():
+		var roll := rng.randf()
+		for kind: BotModel.Kind in mode.odds:
+			roll -= float(mode.odds[kind])
+			if roll < 0.0:
+				return kind
+		return BotModel.Kind.NORMAL
 	var golden := 0.045
 	var bomb := lerpf(0.07, 0.16, kc) if mode.allow_bombs and kc > 0.12 else 0.0
 	var armored := lerpf(0.06, 0.16, kc) if kc > 0.28 else 0.0

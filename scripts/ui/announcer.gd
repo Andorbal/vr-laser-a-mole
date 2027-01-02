@@ -22,7 +22,11 @@ func _ready() -> void:
 	_sub = GameFonts.make_label("", 80, GameFonts.body())
 	_sub.pixel_size = 0.0016
 	_sub.outline_size = 16
-	_sub.position = Vector3(0.0, -0.32, 0.0)
+	# Hung from its top edge, so a second line grows downward.
+	_sub.position = Vector3(0.0, -0.23, 0.0)
+	_sub.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sub.width = 3.0 / _sub.pixel_size
 	_sub.no_depth_test = true
 	_sub.render_priority = 20
 	_sub.outline_render_priority = 19

@@ -51,9 +51,34 @@ Order of work, replacing the table further down:
    up-times, no favouring of hatches behind the player, and the dome's reach
    as a setting. (Built, and waiting for a second playtest.)
 2. The stage framework and chapter 1, using only today's bots and ending in
-   Mega-Mole.
+   Mega-Mole. (Built, and waiting for a playtest: see below.)
 3. Chapter 2 onward, one at a time: the Serpent stage, the first power-up,
    the Shooter.
+
+## What is built
+
+The stage framework and chapter 1, "Power On": six stages, one of each kind
+in the table under "Stage types" plus a second score rush, ending in
+Mega-Mole. The README lists them.
+
+Decisions made while building it, each easy to change:
+
+- **A stage opens when the one before it is completed.** This answers open
+  question 1 for stages. How chapters open is not decided, because there is
+  only one.
+- **Results show the stars and the one measure they are given for**, not the
+  score (open question 3), except in a score rush, where the two are the
+  same thing.
+- **A bot that gets away in "clear the board" comes back**, so the first
+  stage cannot be lost.
+- **Every stage has a fixed seed**, so the order of its bots is the same on
+  each attempt.
+- **The boss fight still runs in the lab's code**, with the boss kept within
+  40 degrees of straight ahead. It cannot be paused yet, only left.
+
+Not tuned: every star threshold is a guess, made from what the test's
+aimbot scores. The aimbot gets three stars everywhere, which proves only
+that each stage can be finished.
 
 ## The idea
 

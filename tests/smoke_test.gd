@@ -3,8 +3,9 @@ extends Node
 ##
 ##   godot --path . res://tests/smoke_test.tscn --fixed-fps 30 -- [--shots=/abs/dir] [--quick] [--lab-only]
 ##
-## Shoots the menu buttons, plays every mode with an auto-aiming "player",
-## exercises pause/resume, runs every prototype in the Experimental Lab,
+## Shoots the menu buttons, plays every mode and every campaign stage with an
+## auto-aiming "player", exercises pause/resume, runs every prototype in the
+## Experimental Lab,
 ## prints a summary and exits with code 1 if any check failed or any engine
 ## error was logged. With --shots it also saves screenshots (needs a real
 ## renderer, i.e. not --headless). --lab-only skips straight to the lab.
@@ -36,6 +37,7 @@ var _summary: PackedStringArray = []
 var _ranks_revealed := 0
 var _fireworks_at_reveal := 0
 var _quits := 0
+var _stars_revealed := -1
 
 
 func _ready() -> void:
@@ -61,11 +63,13 @@ func _run() -> void:
 	(main.get_node("Menu") as Menu).rank_revealed.connect(func(_rank: String, _new_best: bool) -> void:
 		_ranks_revealed += 1
 		_fireworks_at_reveal = game._fireworks_left)
+	(main.get_node("Menu") as Menu).stars_revealed.connect(func(stars: int, _new_best: bool) -> void: _stars_revealed = stars)
 	_check(not player.xr_active, "desktop fallback active without a headset")
 	if lab_only:
 		await _frames(45)
 	else:
 		await _game_checks()
+		await _campaign_checks()
 	await _lab_checks()
 
 	await _frames(10)
@@ -115,6 +119,13 @@ func _game_checks() -> void:
 		_check(ordered, "%s lists the dome's reach from the start, each step wider than the last" % m.title)
 
 	# --- Blitz -------------------------------------------------------------
+	_check(_find_button("CAMPAIGN") != null and _find_button("BLITZ") == null, "the main menu offers CAMPAIGN and ARCADE, not the modes themselves")
+	await _shoot_button("ARCADE")
+	_check(_find_button("BLITZ") != null and _find_button("CAMPAIGN") == null, "ARCADE opens the three modes")
+	await _shoot_button("BACK")
+	_check(_find_button("CAMPAIGN") != null, "BACK returns from the arcade page")
+	await _shoot_button("ARCADE")
+	await _shot("03c_arcade")
 	await _shoot_button("BLITZ")
 	_check(game.state == GameManager.State.COUNTDOWN, "BLITZ button starts the countdown")
 	var blitz := game.mode
@@ -173,6 +184,7 @@ func _game_checks() -> void:
 	# --- Survival: play a bit, then stop shooting until the run is over. -----
 	await _shoot_button("MENU")
 	_check(game.state == GameManager.State.MENU, "MENU button returns to menu")
+	await _shoot_button("ARCADE")
 	await _shoot_button("SURVIVAL")
 	await _wait_game_time(2.6)
 	await _hunt(10.0 if quick else 20.0, "10_survival")
@@ -183,6 +195,7 @@ func _game_checks() -> void:
 
 	# --- Zen ----------------------------------------------------------------
 	await _shoot_button("MENU")
+	await _shoot_button("ARCADE")
 	await _shoot_button("ZEN")
 	await _wait_game_time(2.6)
 	await _hunt(12.0, "11_zen")
@@ -209,6 +222,7 @@ func _game_checks() -> void:
 	await _shot("12_zen_results")
 	await _shoot_button("MENU")
 	_check(game.state == GameManager.State.MENU, "MENU returns from zen results")
+	await _shoot_button("ARCADE")
 	var zen_button := _find_button("ZEN")
 	_check(zen_button != null and zen_button.sub_label.text.contains("BEST"), "the ZEN button shows its best score")
 
@@ -220,8 +234,179 @@ func _game_checks() -> void:
 	game.pause()
 	await _frames(3)
 	await _shoot_button("QUIT RUN")
-	_check(game.state == GameManager.State.MENU, "QUIT RUN returns to menu")
+	_check(game.state == GameManager.State.MENU and _find_button("CAMPAIGN") != null, "QUIT RUN returns to the main menu")
 	_check(Save.best_score("blitz") == blitz_best, "an abandoned run does not save its score")
+
+
+# --- The campaign ---------------------------------------------------------------
+
+## Every stage is played through by the aimbot, which proves each one can be
+## finished and reports what it got against the star thresholds. Starts and
+## ends on the main menu.
+func _campaign_checks() -> void:
+	var menu := main.get_node("Menu") as Menu
+	var dome: Dome = main.get_node("Dome")
+	var stages := Campaign.stages()
+	_check(stages.size() == 6, "chapter 1 has six stages")
+	for stage in stages:
+		var harder := stage.three_stars < stage.two_stars if stage.lower_is_better() else stage.three_stars > stage.two_stars
+		_check(stage.id != "" and stage.briefing != "" and harder and stage.rng_seed != 0,
+				"%s %s has an id, a briefing, a seed, and a third star that is harder than the second" % [stage.code(), stage.title])
+		_check(stage.reach[0].arc <= 160.0 and stage.reach[0].rows < Dome.ROW_COUNTS.size(), "%s keeps to the front of the dome, with nothing overhead" % stage.code())
+		# The briefing is written by hand: its numbers have to be the stage's own.
+		var numbers: Array[String] = []
+		match stage.goal:
+			Stage.Goal.SCORE:
+				numbers = [Menu.format_score(stage.target)]
+			Stage.Goal.HOLD_OUT:
+				numbers = [str(roundi(stage.duration)), str(stage.lives)]
+			Stage.Goal.CLEAR:
+				numbers = [str(stage.roster_size())]
+			Stage.Goal.SHARPSHOOTER:
+				numbers = [str(stage.roster_size()), str(stage.shots)]
+		_check(numbers.all(func(n: String) -> bool: return stage.briefing.contains(n)), "%s's briefing gives the stage's real numbers %s" % [stage.code(), numbers])
+	_check(Campaign.stars_earned() == 0, "a new save has no stars")
+
+	await _shoot_button("CAMPAIGN")
+	_check(_find_button("BOOT UP") != null and _find_button("ARCADE") == null, "CAMPAIGN opens the list of stages")
+	_check(_find_button("ON A ROLL") == null and _find_button("ON A ROLL", true) != null, "only the first stage is open")
+	await _shot("13_campaign")
+	await _shoot_button("BACK")
+	_check(_find_button("ARCADE") != null, "BACK returns from the campaign")
+	await _shoot_button("CAMPAIGN")
+
+	# 1-1, clear the board. The briefing comes before the countdown.
+	var boot := stages[0]
+	await _shoot_button(boot.title)
+	_check(game.state == GameManager.State.COUNTDOWN and game.mode == boot, "a stage's card starts it")
+	await _wait_game_time(1.0)
+	var announcer := main.get_node("Announcer") as Announcer
+	_check(announcer.visible and announcer._label.text == boot.title and announcer._sub.text == boot.briefing.to_upper(), "it opens with its title and what to do")
+	await _shot("14_briefing")
+	await _wait_game_time(GameManager.BRIEFING_TIME - 1.0 + 2.6)
+	_check(game.state == GameManager.State.PLAYING, "then counts down and starts")
+	_check(is_equal_approx(dome.sector_half, deg_to_rad(boot.reach[0].arc * 0.5)) and dome.sector_rows == boot.reach[0].rows, "in the part of the dome the stage asks for")
+	# A bot that gets away has to come back: the board is only clear at ten.
+	await _wait_until(func() -> bool: return game.escapes > 0, 12.0)
+	_check(game.escapes > 0 and game.state == GameManager.State.PLAYING, "a bot left alone gets away, and nothing is lost")
+	_check(player.blasters[0]._display.text.ends_with(" LEFT"), "the blaster shows how many bots are left ('%s')" % player.blasters[0]._display.text)
+	# Pausing a stage offers QUIT RUN, which goes back to the list of stages.
+	game.pause()
+	await _frames(3)
+	await _shoot_button("QUIT RUN")
+	_check(game.state == GameManager.State.MENU and _find_button(boot.title) != null, "QUIT RUN on a stage returns to the list of stages")
+	_check(Save.stage_stars(boot.id) == 0, "and earns nothing")
+	await _play_stage(boot, "15_stage_clear")
+	_check(game.whacked == boot.roster_size(), "the stage ends when all %d bots are down" % boot.roster_size())
+	_check(_find_button("NEXT STAGE") != null and _find_button("RETRY") != null and _find_button("STAGES") != null, "the results offer NEXT STAGE, RETRY and STAGES")
+	await _wait_game_time(2.5)
+	_check(_stars_revealed == Save.stage_stars(boot.id), "the stars land on the results (%d)" % _stars_revealed)
+	await _shot("15b_stage_results")
+	var cfg := ConfigFile.new()
+	_check(cfg.load(Save.TEST_PATH) == OK and int(cfg.get_value("stars", boot.id, 0)) == Save.stage_stars(boot.id), "the stars are saved")
+	await _shoot_button("STAGES")
+	_check(_find_button("ON A ROLL") != null and _find_button("GOLD RUSH") == null, "completing a stage opens the next one, and only that")
+	await _shot("16_campaign_progress")
+
+	# 1-2 and 1-3, score rushes, straight from NEXT STAGE.
+	await _play_stage(stages[1], "")
+	_check(game._target_reached, "reaching the target is called out during the run")
+	await _shoot_button("NEXT STAGE")
+	_check(game.mode == stages[2], "NEXT STAGE starts the next stage")
+	await _play_stage(stages[2], "", false)
+
+	# 1-4, sharpshooter. Wasting the shots fails it.
+	var hats := stages[3]
+	await _shoot_button("NEXT STAGE")
+	await _wait_until(func() -> bool: return game.state == GameManager.State.PLAYING, 8.0)
+	_check(game.shots_left == hats.shots, "a sharpshooter stage starts with its shots (%d)" % hats.shots)
+	for i in hats.shots:
+		if game.state == GameManager.State.PLAYING:
+			await _shoot_at(player.head_position() + Vector3(0.0, 8.0, -1.0))
+	await _frames(3)
+	_check(game.state == GameManager.State.RESULTS and Save.stage_stars(hats.id) == 0, "running out of shots fails the stage")
+	var sr_title := menu._sr_title.text
+	_check(sr_title == "OUT OF SHOTS" and menu._sr_hint.text.begins_with("TO PASS"), "the results say why, and what it takes ('%s')" % menu._sr_hint.text)
+	_check(_find_button("NEXT STAGE") == null, "a failed stage does not offer the next one")
+	await _wait_game_time(2.0)
+	await _shot("17_stage_failed")
+	await _shoot_button("RETRY")
+	_check(game.mode == hats and game.state == GameManager.State.COUNTDOWN, "RETRY starts the stage again")
+	await _play_stage(hats, "", false)
+	_check(game.shots_left == hats.shots - game.shots, "every shot fired came off the count (%d left)" % game.shots_left)
+
+	# 1-5, hold out.
+	await _shoot_button("NEXT STAGE")
+	await _play_stage(stages[4], "", false)
+	_check(game.lives > 0 and is_zero_approx(game.time_left), "holding out means lasting the clock with a life left")
+
+	# 1-6, the boss: the lab's Mega-Mole, kept in front, with the campaign's results.
+	var lab := main.get_node("Lab") as Lab
+	var boss_stage := stages[5]
+	await _shoot_button("NEXT STAGE")
+	var boss := lab.current as LabBoss
+	_check(game.state == GameManager.State.LAB and boss != null and game.boss_stage == boss_stage, "the last stage is the boss fight")
+	_check(dome.sector_half < PI * 0.5 and boss.roam < PI * 0.5, "in the front of the dome only")
+	# Leaving it goes back to the stages, not to the lab.
+	player.menu_pressed.emit()
+	await _frames(3)
+	_check(game.state == GameManager.State.MENU and _find_button(boss_stage.title) != null and lab.current == null, "the pause button leaves the boss for the list of stages")
+	await _shoot_button(boss_stage.title)
+	boss = lab.current as LabBoss
+	var widest := 0.0
+	for attempt in 40:
+		if boss.phase == LabBoss.Phase.DEAD or game.state != GameManager.State.LAB:
+			break
+		await _wait_until(func() -> bool: return boss.phase == LabBoss.Phase.SHIELDED or boss.phase == LabBoss.Phase.STUNNED or boss.phase == LabBoss.Phase.DEAD, 8.0)
+		widest = maxf(widest, absf(boss._azimuth))
+		if boss.phase == LabBoss.Phase.SHIELDED:
+			await _wait_game_time(0.6)
+			await _zap_cells(lab, boss)
+		while boss.phase == LabBoss.Phase.STUNNED:
+			await _shoot_at(boss._boss.global_position)
+	_check(boss.phase == LabBoss.Phase.DEAD, "the boss can be beaten")
+	_check(widest > 0.0 and widest <= deg_to_rad(boss_stage.boss_roam) + 0.001, "and never came up further round than the stage allows (%d degrees)" % roundi(rad_to_deg(widest)))
+	_check(_find_button("AGAIN", false, lab) == null, "no AGAIN button: the stage has results of its own")
+	var boss_time := boss.elapsed
+	await _wait_until(func() -> bool: return game.state == GameManager.State.RESULTS, 8.0)
+	_check(game.state == GameManager.State.RESULTS and lab.current == null, "its results follow the fireworks")
+	_check(Save.stage_stars(boss_stage.id) == boss_stage.stars_for(boss_time) and is_equal_approx(Save.stage_best(boss_stage.id), boss_time), "with stars for the time taken")
+	_report_stage(boss_stage, boss_time)
+	_check(_find_button("NEXT STAGE") == null, "there is nothing after the last stage")
+	await _wait_game_time(2.5)
+	await _shot("18_boss_results")
+	_check(is_equal_approx(Engine.time_scale, 1.0), "time runs normally on a stage's results")
+	await _shoot_button("RETRY")
+	_check(game.state == GameManager.State.LAB and game.boss_stage == boss_stage, "RETRY starts the boss again")
+	player.focus_lost.emit()
+	await _frames(3)
+
+	# Progress survives a restart.
+	var earned := Campaign.stars_earned()
+	_check(earned >= stages.size(), "every stage has at least one star (%d of %d)" % [earned, Campaign.stars_possible()])
+	Save._load(Save.TEST_PATH)
+	_check(Campaign.stars_earned() == earned and Save.has_stage_best(boot.id), "stars and best results load from the save")
+	await _shoot_button("BACK")
+	_check(_find_button("CAMPAIGN").sub_label.text.contains("%d of %d" % [earned, Campaign.stars_possible()]), "the main menu shows the stars earned")
+
+
+## Plays a stage from its countdown (or from its card, if [param from_card])
+## to its results, and checks that the aimbot completed it.
+func _play_stage(stage: Stage, shot_name: String, from_card := true) -> void:
+	if from_card and game.state == GameManager.State.MENU:
+		await _shoot_button(stage.title)
+	await _wait_until(func() -> bool: return game.state == GameManager.State.PLAYING, 8.0)
+	_check(game.state == GameManager.State.PLAYING and game.mode == stage, "%s %s is under way" % [stage.code(), stage.title])
+	await _hunt(240.0, shot_name)
+	await _wait_until(func() -> bool: return game.state == GameManager.State.RESULTS, 5.0)
+	var value := game._stage_value(stage)
+	_check(game.state == GameManager.State.RESULTS and Save.stage_stars(stage.id) > 0, "the aimbot completes %s" % stage.code())
+	_report_stage(stage, value)
+
+
+func _report_stage(stage: Stage, value: float) -> void:
+	_summary.append("STAGE %s %s: %d stars with %s (two: %s, three: %s)" % [stage.code(), stage.title, Save.stage_stars(stage.id),
+			stage.measure_text(value), stage.requirement_text(2), stage.requirement_text(3)])
 
 
 var _failed := false
@@ -506,12 +691,12 @@ func _bots_out(kind := -1) -> int:
 func _lab_checks() -> void:
 	var lab := main.get_node("Lab") as Lab
 	await _shoot_button("EXPERIMENTAL")
-	_check(_find_button("MEGA-MOLE") != null and _find_button("BLITZ") == null, "EXPERIMENTAL opens the lab's list of prototypes")
+	_check(_find_button("MEGA-MOLE") != null and _find_button("ARCADE") == null, "EXPERIMENTAL opens the lab's list of prototypes")
 	_check(game.state == GameManager.State.MENU, "the lab's list is a menu: nothing is running yet")
 	_check(lab.experiments.size() == 5, "the lab has five prototypes")
 	await _shot("20_lab_menu")
 	await _shoot_button("BACK")
-	_check(_find_button("BLITZ") != null and _find_button("MEGA-MOLE") == null, "BACK returns from the lab to the main menu")
+	_check(_find_button("ARCADE") != null and _find_button("MEGA-MOLE") == null, "BACK returns from the lab to the main menu")
 	await _shoot_button("EXPERIMENTAL")
 
 	await _lab_boss(lab)
@@ -526,8 +711,9 @@ func _lab_checks() -> void:
 		_check(not e.visible and not e.can_process(), "%s is switched off" % e.title)
 	_check(game.hud.visible and game.radar.visible, "the arrows and the radar are back")
 	await _shoot_button("BACK")
-	_check(_find_button("BLITZ") != null, "back on the main menu after the lab")
+	_check(_find_button("ARCADE") != null, "back on the main menu after the lab")
 	# The game proper still works after a tour of the lab.
+	await _shoot_button("ARCADE")
 	await _shoot_button("ZEN")
 	await _wait_game_time(2.6)
 	_check(game.state == GameManager.State.PLAYING, "a normal run starts after the lab")
@@ -568,6 +754,7 @@ func _lab_short_player(lab: Lab) -> void:
 
 func _lab_boss(lab: Lab) -> void:
 	var boss := await _enter(lab, "MEGA-MOLE") as LabBoss
+	_check(is_equal_approx(boss.roam, PI) and lab.stage == null, "from the lab, the boss may come up anywhere")
 	var full := LabBoss.STAGES * LabBoss.HITS_PER_STAGE
 	await _wait_until(func() -> bool: return boss.phase == LabBoss.Phase.SHIELDED, 6.0)
 	await _wait_game_time(1.0)

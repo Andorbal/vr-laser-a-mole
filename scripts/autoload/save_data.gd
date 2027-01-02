@@ -1,5 +1,5 @@
 extends Node
-## Persistent settings and high scores (autoload "Save").
+## Persistent settings, high scores and campaign progress (autoload "Save").
 
 signal settings_changed
 
@@ -15,6 +15,8 @@ var music_enabled: bool:
 		return music_volume > 0.0
 
 var _best: Dictionary = {}
+var _stars: Dictionary = {} ## Stage id -> most stars earned on it (1..3).
+var _stage_best: Dictionary = {} ## Stage id -> best measure on a completed run.
 var _cfg := ConfigFile.new()
 var _path := PATH
 
@@ -26,6 +28,8 @@ func _ready() -> void:
 func _load(path: String) -> void:
 	_cfg = ConfigFile.new()
 	_best.clear()
+	_stars.clear()
+	_stage_best.clear()
 	if _cfg.load(path) == OK:
 		music_volume = clampf(float(_cfg.get_value("settings", "music_volume", 1.0)), 0.0, 1.0)
 		# Saves from before the volume setting only stored music on/off.
@@ -37,6 +41,12 @@ func _load(path: String) -> void:
 		if _cfg.has_section("best"):
 			for key in _cfg.get_section_keys("best"):
 				_best[key] = int(_cfg.get_value("best", key, 0))
+		if _cfg.has_section("stars"):
+			for key in _cfg.get_section_keys("stars"):
+				_stars[key] = clampi(int(_cfg.get_value("stars", key, 0)), 0, 3)
+		if _cfg.has_section("stage_best"):
+			for key in _cfg.get_section_keys("stage_best"):
+				_stage_best[key] = float(_cfg.get_value("stage_best", key, 0.0))
 
 
 ## Switches to a throwaway save that starts empty, so automated tests never
@@ -45,6 +55,8 @@ func use_test_profile() -> void:
 	_path = TEST_PATH
 	_cfg = ConfigFile.new()
 	_best.clear()
+	_stars.clear()
+	_stage_best.clear()
 	music_volume = 1.0
 	sfx_volume = 1.0
 	slow_motion = true
@@ -66,6 +78,35 @@ func submit_score(mode_id: String, score: int) -> bool:
 	_cfg.set_value("best", mode_id, score)
 	_write()
 	return true
+
+
+## Most stars earned on a campaign stage; 0 if it has never been completed.
+func stage_stars(stage_id: String) -> int:
+	return int(_stars.get(stage_id, 0))
+
+
+func has_stage_best(stage_id: String) -> bool:
+	return _stage_best.has(stage_id)
+
+
+func stage_best(stage_id: String) -> float:
+	return float(_stage_best.get(stage_id, 0.0))
+
+
+## Records a completed run of a campaign stage: its stars, and [param value]
+## on the stage's measure. Neither ever gets worse. Returns true if the value
+## is a new best.
+func submit_stage(stage_id: String, stars: int, value: float, lower_is_better: bool) -> bool:
+	var new_best := not has_stage_best(stage_id) \
+			or (value < stage_best(stage_id) if lower_is_better else value > stage_best(stage_id))
+	if new_best:
+		_stage_best[stage_id] = value
+		_cfg.set_value("stage_best", stage_id, value)
+	if stars > stage_stars(stage_id):
+		_stars[stage_id] = clampi(stars, 0, 3)
+		_cfg.set_value("stars", stage_id, _stars[stage_id])
+	_write()
+	return new_best
 
 
 func set_music_volume(volume: float) -> void:

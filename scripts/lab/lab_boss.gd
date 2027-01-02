@@ -54,6 +54,9 @@ var stage := 0
 var hp := STAGES * HITS_PER_STAGE
 var elapsed := 0.0
 var best_time := 0.0 ## Fastest win since the game started; 0 = none yet.
+## How far round from straight ahead it may come up, in radians. PI lets it go
+## anywhere, which is what the lab does. A campaign stage keeps it in front.
+var roam := PI
 var cells: Array[Bot] = []
 
 var _t := 0.0 ## Seconds in the current phase.
@@ -149,6 +152,10 @@ func _build_crown() -> void:
 	BotModel._put_on_bot_layer(_model)
 
 
+func set_stage(p_stage: Stage) -> void:
+	roam = deg_to_rad(p_stage.boss_roam) if p_stage else PI
+
+
 func begin() -> void:
 	stage = 0
 	hp = STAGES * HITS_PER_STAGE
@@ -226,6 +233,7 @@ func _enter(p: Phase) -> void:
 				Sfx.play(&"new_best", 0.0)
 			say("MEGA-MOLE DEFEATED!", "TIME %s%s" % [format_time(elapsed), "   NEW BEST!" if new_best else "   BEST %s" % format_time(best_time)], 4.0, Palette.GOLD)
 			lab.show_again("AGAIN", begin)
+			completed.emit(elapsed)
 
 
 func tick(delta: float) -> void:
@@ -260,8 +268,13 @@ func tick(delta: float) -> void:
 			var k := clampf(_t / DUCK_TIME, 0.0, 1.0)
 			_place(lerpf(UP_Y, DOWN_Y, k * k))
 			if _t >= DUCK_TIME:
-				# Comes up somewhere else: far enough round that you have to turn.
-				_azimuth = wrapf(_azimuth + (1.0 if randf() < 0.5 else -1.0) * randf_range(1.1, 2.3), -PI, PI)
+				if roam >= PI:
+					# Comes up somewhere else: far enough round that you have to turn.
+					_azimuth = wrapf(_azimuth + (1.0 if randf() < 0.5 else -1.0) * randf_range(1.1, 2.3), -PI, PI)
+				else:
+					# Kept in front: it swaps sides instead.
+					var side := -signf(_azimuth) if absf(_azimuth) > 0.01 else (1.0 if randf() < 0.5 else -1.0)
+					_azimuth = side * randf_range(0.5, 1.0) * roam
 				_enter(Phase.HIDDEN)
 		Phase.DYING:
 			_update_dying(delta)

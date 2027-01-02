@@ -160,7 +160,8 @@ func _game_shots() -> void:
 	await _shot("bomb")
 	await _wait(1.0)
 	_aim(Vector3(0.0, 0.12, -1.0))
-	# Bots behind the player: HUD arrows.
+	# Bots behind the player: HUD arrows. (Blitz never powers those hatches.)
+	dome.set_sector(PI, false)
 	for k in [4, 5, 6]:
 		var h := dome.hatch_at(1, k)
 		if h.is_free():

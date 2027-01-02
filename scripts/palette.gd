@@ -12,6 +12,9 @@ const ORANGE := Color(1.0, 0.45, 0.12)
 const GREEN := Color(0.25, 1.0, 0.55)
 const WHITE := Color(1.0, 1.0, 1.0)
 
+# An empty hatch: dim and cool, so that a lit, colored rim always means a bot.
+const HATCH_IDLE := Color(0.34, 0.3, 0.75)
+
 # Environment.
 const SKY_ZENITH := Color(0.012, 0.01, 0.05)
 const SKY_MID := Color(0.07, 0.025, 0.2)

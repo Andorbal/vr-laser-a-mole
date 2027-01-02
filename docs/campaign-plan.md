@@ -2,10 +2,58 @@
 
 What to build if the campaign is the spine of the game.
 
-**Status: a proposal. Nothing in this document is built or decided.** It was
-written on 2026-12-30 from the ideas in [ideas.md](ideas.md), before the game
-had been played in a headset. The numbers (stage counts, effort) are starting
-points to argue with.
+**Status: agreed in outline on 2027-01-01, after the first playtest in a
+headset.** It was written on 2026-12-30 from the ideas in
+[ideas.md](ideas.md), before anyone had played the game in VR. The playtest
+changed it in the ways listed next; where that section and the rest of the
+document disagree, that section wins. The numbers (stage counts, effort) are
+still starting points to argue with.
+
+## Playtest, 2027-01-01
+
+Blitz and all five lab prototypes were played in a headset, by more than one
+player.
+
+What came out of it:
+
+- **Bots were hard to find.** A bot's hatch looked much like an empty one,
+  the arrows were hard to follow, and with bots all around and overhead
+  there was not enough time to find them. Bombs were easy to see.
+- **Mega-Mole** works, but is too easy. It would do as a first boss.
+- **Serpent** was the favourite, and too easy. The dome is a distraction in
+  it.
+- **Arsenal:** weapons belong in the main game, as power-ups or rewards. A
+  different weapon in each hand would be interesting, and so would more
+  weapons (one idea: switch a hatch off for a while).
+- **Dodge!:** orbs fired from behind hit you without warning. The dodge
+  itself felt slightly tight.
+- **Bot Choir:** nothing to change for now.
+
+What that changes in this plan:
+
+- **How much of the dome is live is the main difficulty setting**, per
+  stage: both the arc in front of you and how many rows up it goes. Chapter
+  1 uses about 120° with nothing overhead. The whole dome is a late-game
+  event. (The first step is built: see `GameMode.reach`.)
+- **Bosses come first, not last.** Mega-Mole is the chapter 1 finale, much
+  as it is. Later bosses are harder.
+- **Serpent is a stage type**, played with the dome powered down. It gets a
+  tail-first rule, a less regular path and a much higher length cap.
+- **Power-ups are in**, after chapter 1 works without them: a carrier bot
+  drops a timed weapon, which goes to the hand that shot it.
+- **The Shooter only fires from hatches in front of you**, with a slightly
+  wider dodge window than the prototype's.
+- **Three chapters first**, not five.
+
+Order of work, replacing the table further down:
+
+1. A readability pass: beacons behind hatches with a bot out, longer
+   up-times, no favouring of hatches behind the player, and the dome's reach
+   as a setting. (Built, and waiting for a second playtest.)
+2. The stage framework and chapter 1, using only today's bots and ending in
+   Mega-Mole.
+3. Chapter 2 onward, one at a time: the Serpent stage, the first power-up,
+   the Shooter.
 
 ## The idea
 

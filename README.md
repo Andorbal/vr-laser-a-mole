@@ -13,7 +13,8 @@ duck back in.
 | ![Menu](docs/screenshots/menu.jpg) | ![An armored bot](docs/screenshots/bot.jpg) |
 | ![A golden combo](docs/screenshots/combo.jpg) | ![Fireworks for a new best](docs/screenshots/fireworks.jpg) |
 
-*Screenshots are rendered by Godot 4.8 (Mobile renderer) in desktop mode.*
+*Screenshots are rendered by Godot 4.8 (Mobile renderer) in desktop mode.
+They predate the beacons: empty hatches are now dim indigo, not cyan.*
 
 ## Playing
 
@@ -30,14 +31,20 @@ duck back in.
 ### Modes
 
 * **Blitz**: 60 seconds, highest score wins. The dome starts with just the
-  front section powered and expands to the sides and then all the way around
-  you as the minute goes on.
+  front powered (140°, nothing overhead) and expands to the sides as the
+  minute goes on. It stops at 260°: Blitz never puts a bot behind you.
 * **Survival**: 5 lives. Every regular or armored bot that escapes costs a
-  life, and so does shooting a bomb. Medic bots give one back. It keeps
+  life, and so does shooting a bomb. Medic bots give one back. It starts like
+  Blitz, reaches all the way around you after about two minutes, and keeps
   getting faster until you drop.
-* **Zen**: no timer and no lives, at a relaxed pace with the whole dome
-  active. Pause and choose *Finish* to end the run and save your score. Zen
-  is never graded: its results show no rank.
+* **Zen**: no timer and no lives, at a relaxed pace with the front and sides
+  of the dome active (200°). Pause and choose *Finish* to end the run and
+  save your score. Zen is never graded: its results show no rank.
+
+How much of the dome is live is the game's main difficulty setting: the
+narrower and lower it is, the less you have to look around. Bots also stay up
+longer the further you have to turn to see them, up to 1.2 seconds more for
+one directly behind you.
 
 Pausing a Blitz or Survival run offers *Quit run* instead, which abandons the
 run without saving a score.
@@ -54,7 +61,7 @@ and are saved.
 * **Music** and **Effects** volume, in steps of 10%. Music at 0 turns it off.
 * **Slow motion** (comfort): turns off the brief slow motion on big hits.
 * **Flashes** (comfort): *Reduced* dims the shockwaves, rings, explosion
-  flashes and the dome's red alarm to 40%.
+  flashes, the dome's red alarm and the pulse of the beacons to 40%.
 
 ### Experimental Lab
 
@@ -121,6 +128,9 @@ the headset off leaves it too.
 
 ### Finding bots
 
+* **Beacons:** an empty hatch is dim and indigo. A hatch with a bot in it
+  lights up in the bot's color, with a glow behind it that pulses outward,
+  and faster when the bot is about to hide. Bombs get no beacon.
 * **Arrows** at the edge of your view point at every bot you can't see.
   Bigger arrows mean the bot is further behind you, and faster pulsing means
   it is about to hide. Bombs never get an arrow.
@@ -191,8 +201,10 @@ shield and the explosion lights to keep the frame rate up.
 
 | What | Where |
 | --- | --- |
-| Difficulty curve (spawn rate, bots out at once, how long they stay up, when the dome expands, bot mix, events) | `scripts/game/director.gd` |
+| Difficulty curve (spawn rate, bots out at once, how long they stay up and the extra for bots behind you, bot mix, events) | `scripts/game/director.gd` |
 | Mode rules (duration, lives, ramp time, rank thresholds) | `scripts/game/game_mode.gd` |
+| How much of the dome each mode uses, and when it expands (`reach`: degrees and rows from a given intensity on) | `scripts/game/game_mode.gd` |
+| The beacon behind a bot's hatch (size, pulse rate, brightness), and the color of an empty hatch | `HALO_*` in `scripts/world/dome.gd`, `energy` in `shaders/hatch_halo.gdshader`, `HATCH_IDLE` in `scripts/palette.gd` |
 | Points, combo step, reaction bonus | `scripts/game/game_manager.gd` |
 | Dome size and hatch layout (rows, counts, elevations) | `scripts/world/dome.gd` |
 | Colors | `scripts/palette.gd` and the shader uniforms in `shaders/` |
@@ -265,8 +277,9 @@ which assembles the game:
 * `world/world_builder.gd`: sky (`sky.gdshader`), lights, neon grid floor,
   wireframe mountains and the hex platform.
 * `world/dome.gd` + `hatch.gd`: hatch layout, pipes (one mesh with flowing
-  energy pulses), the core, and the force-field shield. All 37 hatches are
-  drawn with MultiMeshes, so the dome costs only a few draw calls.
+  energy pulses), the core, the force-field shield, and the beacons behind
+  hatches that have a target out. All 37 hatches are drawn with MultiMeshes,
+  so the dome costs only a few draw calls.
 * `actors/bot.gd` + `bot_model.gd`: bot behaviour (pop, taunt, retreat,
   die) and the model, whose screen face is an SDF shader (`bot_face.gdshader`)
   with 8 expressions.

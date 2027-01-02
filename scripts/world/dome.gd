@@ -12,6 +12,9 @@ const MOUTH_RADIUS := 0.38
 const TUBE_LENGTH := 1.3
 const FLANGE_RADIUS := 0.54
 const STRUT_RADIUS := 0.045
+const HALO_RADIUS := 1.15 ## How far a target's beacon glows out from its hatch.
+const HALO_PULSE := 1.1 ## Pulses per second; up to HALO_PULSE_HURRY as the bot is about to hide.
+const HALO_PULSE_HURRY := 2.8 ## Kept under three a second, the usual limit for flashing.
 const BASE_RADIUS := 5.35
 const SHIELD_RADIUS := 6.7
 const SWEEP_SPEED := 2.6 ## Radians per second when new sections power on.
@@ -21,6 +24,7 @@ const RIPPLE_LIFE := 1.5
 
 var hatches: Array[Hatch] = []
 var sector_half := PI
+var sector_rows := ROW_COUNTS.size()
 var boost := 0.0
 var danger := 0.0
 var now := 0.0
@@ -29,6 +33,7 @@ var _row_start: Array[int] = []
 var _rim_mm: MultiMesh
 var _iris_mm: MultiMesh
 var _tube_mm: MultiMesh
+var _halo_mm: MultiMesh
 var _strut_mat: ShaderMaterial
 var _shield_mat: ShaderMaterial
 var _core_mat: ShaderMaterial
@@ -74,13 +79,15 @@ func fit_to_head_height(head_y: float) -> void:
 		Targeting.instance.shield_center = center_global()
 
 
-## Powers hatches within [param half_angle] radians of straight ahead.
-## With [param animate], newly powered hatches light up in a sweep.
-func set_sector(half_angle: float, animate: bool) -> void:
+## Powers hatches within [param half_angle] radians of straight ahead, in the
+## lowest [param rows] rows. With [param animate], newly powered hatches light
+## up in a sweep.
+func set_sector(half_angle: float, animate: bool, rows := ROW_COUNTS.size()) -> void:
 	var old_half := sector_half
 	sector_half = half_angle
+	sector_rows = rows
 	for h in hatches:
-		var inside := absf(h.azimuth) <= half_angle + 0.001
+		var inside := absf(h.azimuth) <= half_angle + 0.001 and h.row < rows
 		if inside and not h.powered:
 			if animate:
 				h.power_delay = maxf(absf(h.azimuth) - old_half, 0.0) / SWEEP_SPEED + 0.05 * float(h.row)
@@ -179,11 +186,14 @@ func _update_hatch(h: Hatch, delta: float) -> void:
 	if h.bot == null:
 		h.telegraph = move_toward(h.telegraph, 0.0, delta * 4.0)
 		h.glow = move_toward(h.glow, 0.0, delta * 2.0)
+		h.halo = move_toward(h.halo, 0.0, delta * 4.0)
 		h.taunt = 0.0
-		h.color = h.color.lerp(Palette.CYAN, minf(delta * 3.0, 1.0))
+		h.color = h.color.lerp(Palette.HATCH_IDLE, minf(delta * 3.0, 1.0))
+	if h.halo > 0.0:
+		h.halo_phase = fposmod(h.halo_phase + delta * lerpf(HALO_PULSE, HALO_PULSE_HURRY, h.taunt), 1.0)
 
 	var lin := h.color.srgb_to_linear()
-	var energy := lerpf(0.03, 0.11, h.power_level) + h.glow * 0.75 + boost * 0.25 * h.power_level
+	var energy := lerpf(0.02, 0.1, h.power_level) + h.glow * 0.75 + boost * 0.25 * h.power_level
 	energy += _ripple_at(h.xform.origin) * 0.45 * h.power_level
 	var i := h.index
 	_rim_mm.set_instance_color(i, Color(lin.r, lin.g, lin.b, energy))
@@ -192,6 +202,17 @@ func _update_hatch(h: Hatch, delta: float) -> void:
 	_iris_mm.set_instance_custom_data(i, Color(h.open, h.power_level * 0.12 + h.glow, 0.0, 0.0))
 	_tube_mm.set_instance_color(i, Color(lin.r, lin.g, lin.b, 1.0))
 	_tube_mm.set_instance_custom_data(i, Color(h.glow * 0.7 + h.open * 0.5, 0.0, 0.0, 0.0))
+	# The beacon is additive, so a dark instance costs fill rate for nothing:
+	# an idle hatch's is collapsed to a point instead.
+	var halo_on := h.halo > 0.0
+	if halo_on != h.halo_shown:
+		h.halo_shown = halo_on
+		_halo_mm.set_instance_transform(i, _halo_xform(h) if halo_on else Transform3D(Basis.from_scale(Vector3.ZERO), h.xform.origin))
+	if halo_on:
+		# "Reduced flashes" softens the pulse, but not the steady glow: the
+		# beacon still has to say where the bot is.
+		_halo_mm.set_instance_color(i, Color(lin.r, lin.g, lin.b, h.halo))
+		_halo_mm.set_instance_custom_data(i, Color(h.halo_phase, Juice.flash_scale(), 0.0, 0.0))
 
 
 func _create_hatches() -> void:
@@ -264,8 +285,13 @@ func _build_hatch_meshes() -> void:
 	var flange_mat := Mat.pbr(Palette.METAL_DARK, 0.85, 0.3)
 	var flange_mm := _make_mm(flange_mesh, flange_mat, false)
 
+	# Behind the flange and the pipes, which show up against it as silhouettes.
+	var halo_mat := Mat.shader_material("res://shaders/hatch_halo.gdshader", {"inner": FLANGE_RADIUS / HALO_RADIUS})
+	_halo_mm = _make_mm(Mat.quad(Vector2(HALO_RADIUS * 2.0, HALO_RADIUS * 2.0)), halo_mat, true)
+
 	for h in hatches:
 		var i := h.index
+		_halo_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), h.xform.origin))
 		_tube_mm.set_instance_transform(i, h.xform * Transform3D(face_out, Vector3(0.0, 0.0, TUBE_LENGTH * 0.5)))
 		_rim_mm.set_instance_transform(i, h.xform * Transform3D(face_out, Vector3(0.0, 0.0, -0.01)))
 		_iris_mm.set_instance_transform(i, h.xform * Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 0.0, 0.035)))
@@ -273,6 +299,10 @@ func _build_hatch_meshes() -> void:
 		flange_mm.set_instance_transform(i, h.xform * Transform3D(flat, Vector3(0.0, 0.0, 0.07)))
 		flange_mm.set_instance_color(i, Color.WHITE)
 		_update_hatch(h, 0.0)
+
+
+func _halo_xform(h: Hatch) -> Transform3D:
+	return h.xform * Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 0.0, 0.2))
 
 
 ## Point on a hatch's flange facing [param toward], where a pipe attaches.

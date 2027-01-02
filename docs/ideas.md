@@ -14,8 +14,9 @@ modes (Blitz, Survival, Zen) and five bot types.
 
 The Experimental Lab (**EXPERIMENTAL** on the main menu, added 2027-01-01)
 has rough, playable versions of some of these. They are there to find out
-whether an idea is fun, and are not finished features: none is balanced, and
-none has been played in a headset yet.
+whether an idea is fun, and are not finished features: none is balanced. All
+five were played in a headset on 2027-01-01; what that changed is in
+[campaign-plan.md](campaign-plan.md#playtest-2027-01-01).
 
 | Prototype | Ideas from this page it tries |
 | --- | --- |

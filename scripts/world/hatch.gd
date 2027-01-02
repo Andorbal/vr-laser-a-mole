@@ -18,7 +18,7 @@ var bot: Bot = null
 var cooldown := 0.0
 
 # Animation state written to the MultiMeshes every frame.
-var color := Palette.CYAN
+var color := Palette.HATCH_IDLE
 var power_level := 0.0
 var open := 0.0
 var open_target := 0.0
@@ -26,6 +26,9 @@ var telegraph := 0.0
 var flash := 0.0
 var glow := 0.0
 var taunt := 0.0
+var halo := 0.0 ## Strength of the beacon behind the hatch: "a target is out here".
+var halo_phase := 0.0 ## Where the beacon's outgoing pulse is, 0..1.
+var halo_shown := false ## Whether the Dome is currently drawing the beacon.
 
 
 func is_free() -> bool:

@@ -8,6 +8,10 @@ extends Node3D
 ## so everything it owns should be a child of it. Whatever it changes outside
 ## itself (the dome, the HUD, the music) it has to put back in end().
 
+## The prototype has been won. [param value] is what it measures (the boss:
+## seconds taken). A campaign stage built on a prototype ends on this.
+signal completed(value: float)
+
 var lab: Lab
 var game: GameManager
 var title := ""
@@ -19,6 +23,12 @@ var wants_music := true ## False for a prototype that makes its own music.
 
 ## Creates the prototype's nodes. Called once, with lab and game set.
 func build() -> void:
+	pass
+
+
+## Called before begin(). [param stage] is the campaign stage this run
+## belongs to, or null when it was started from the lab's own menu.
+func set_stage(_stage: Stage) -> void:
 	pass
 
 

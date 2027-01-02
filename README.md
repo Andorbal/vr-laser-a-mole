@@ -13,8 +13,7 @@ duck back in.
 | ![Menu](docs/screenshots/menu.jpg) | ![An armored bot](docs/screenshots/bot.jpg) |
 | ![A golden combo](docs/screenshots/combo.jpg) | ![Fireworks for a new best](docs/screenshots/fireworks.jpg) |
 
-*Screenshots are rendered by Godot 4.8 (Mobile renderer) in desktop mode.
-They predate the beacons: empty hatches are now dim indigo, not cyan.*
+*Screenshots are rendered by Godot 4.8 (Mobile renderer) in desktop mode.*
 
 ## Playing
 
@@ -28,7 +27,48 @@ They predate the beacons: empty hatches are now dim indigo, not cyan.*
 | Quit | Shoot **QUIT** on the main menu, then **SURE?** | Same, or close the window |
 | Dodge (Experimental Lab only) | Move your head | A / D lean, S ducks |
 
-### Modes
+The main menu offers **CAMPAIGN** and **ARCADE**.
+
+### Campaign
+
+Short stages, each with one goal and up to three stars. One star is for
+meeting the goal. The second and third are for doing it better, on one
+measure that depends on the kind of stage:
+
+| Kind of stage | Goal | Stars are for |
+| --- | --- | --- |
+| Clear the board | Destroy a fixed set of bots. One that gets away comes back | Time taken |
+| Score rush | Reach a score before time runs out | Score |
+| Sharpshooter | Destroy a fixed set of bots with a limited number of shots | Shots left |
+| Hold out | Last the clock without running out of lives | Lives left |
+| Boss | Beat the boss | Time taken |
+
+A stage opens when the one before it has been completed, so stars are never
+needed to get further. Each stage shows its goal before the countdown, and
+its results say what the next star takes. Stars and best results are saved.
+
+| | |
+| --- | --- |
+| ![The campaign's stages](docs/screenshots/campaign.jpg) | ![A stage's results](docs/screenshots/stage_results.jpg) |
+
+Chapter 1, **Power On**, has six stages. They use only the front of the dome
+and the bots the game started with:
+
+| Stage | Kind | What it teaches |
+| --- | --- | --- |
+| 1-1 Boot Up | Clear the board | Aiming. Nothing can be lost |
+| 1-2 On a Roll | Score rush | Combos |
+| 1-3 Gold Rush | Score rush | Speed: golden bots hide fast |
+| 1-4 Hard Hats | Sharpshooter | Accuracy, and armored bots |
+| 1-5 Hold the Line | Hold out | All of it, under pressure |
+| 1-6 Mega-Mole | Boss | The boss fight from the Experimental Lab, kept in front of you |
+
+Leaving the boss fight (EXIT, the pause button, or taking the headset off)
+abandons it: unlike the other stages, it cannot be paused.
+
+### Arcade
+
+Three modes to play for a high score.
 
 * **Blitz**: 60 seconds, highest score wins. The dome starts with just the
   front powered (140°, nothing overhead) and expands to the sides as the
@@ -68,7 +108,8 @@ and are saved.
 **EXPERIMENTAL** on the main menu opens a list of five prototypes. They are
 not part of the game: each one tries out a single idea from
 [docs/ideas.md](docs/ideas.md), and none of them saves a score (best times
-and scores last until you close the game).
+and scores last until you close the game). The first has since been promoted:
+Mega-Mole is also the last stage of the campaign's first chapter.
 
 | | |
 | --- | --- |
@@ -203,6 +244,7 @@ shield and the explosion lights to keep the frame rate up.
 | --- | --- |
 | Difficulty curve (spawn rate, bots out at once, how long they stay up and the extra for bots behind you, bot mix, events) | `scripts/game/director.gd` |
 | Mode rules (duration, lives, ramp time, rank thresholds) | `scripts/game/game_mode.gd` |
+| Campaign stages (goal, length, lives, shots, which bots, difficulty, dome reach, star thresholds, briefing) | `scripts/game/campaign.gd` |
 | How much of the dome each mode uses, and when it expands (`reach`: degrees and rows from a given intensity on) | `scripts/game/game_mode.gd` |
 | The beacon behind a bot's hatch (size, pulse rate, brightness), and the color of an empty hatch | `HALO_*` in `scripts/world/dome.gd`, `energy` in `shaders/hatch_halo.gdshader`, `HATCH_IDLE` in `scripts/palette.gd` |
 | Points, combo step, reaction bonus | `scripts/game/game_manager.gd` |
@@ -227,7 +269,10 @@ auto-aiming player, and checks pause/resume, every option, the quit
 confirmation, and that finishing a Zen run saves its score. It also stages the
 moments the aimbot never causes by itself (a near miss, a combo step, shooting
 a bomb, the results ceremony) and checks that slow motion always returns to
-normal speed. Then it goes through the Experimental Lab: every prototype is
+normal speed. It plays every campaign stage to its results, which proves each
+one can be finished, and prints what the aimbot got against the star
+thresholds; it also fails a stage on purpose, and checks that stars are saved
+and open the next stage. Then it goes through the Experimental Lab: every prototype is
 started from its card, played through what makes it tick (the boss is beaten,
 a serpent is shot apart, an orb is dodged by leaning, each weapon is fired, a
 tune is edited), and left by each of the three ways out.
@@ -287,9 +332,11 @@ which assembles the game:
   blasters with aim laser, beams, recoil, haptics and a score screen on the gun.
 * `game/`: `game_manager.gd` (state machine, scoring), `director.gd`
   (spawning and difficulty), `game_mode.gd`, and `targeting.gd` / `shootable.gd`
-  (analytic ray hit tests, with no physics bodies needed).
-* `ui/`: 3D menus (`menu.gd`, `button_3d.gd`), the arrow HUD, the floor radar,
-  and the announcer.
+  (analytic ray hit tests, with no physics bodies needed). A campaign stage
+  (`stage.gd`) is a game mode with a goal and star thresholds, so the same
+  code runs both; `campaign.gd` lists the stages and decides which are open.
+* `ui/`: 3D menus (`menu.gd`, `button_3d.gd`, and `star_row.gd` for the
+  stars), the arrow HUD, the floor radar, and the announcer.
 * `fx/fx.gd`: pooled explosions, sparks, shockwave rings, confetti, fireworks,
   score popups, and the score orbs, whose ribbons are `Trail3D` nodes (new in
   Godot 4.8).
@@ -305,6 +352,9 @@ which assembles the game:
   their effects but no score, so the prototypes use the real dome, bots and
   blasters without touching the game's rules.
 
+Adding a stage means adding a `Stage` to the list in `scripts/game/campaign.gd`.
+The smoke test then plays it.
+
 Adding a weapon means writing another `Blaster`-like node that calls
 `Targeting.instance.cast()` and `target.on_shot()`.
 
@@ -315,12 +365,11 @@ free.
 
 ## What's next
 
-Nothing here is committed to yet.
-
+* [docs/campaign-plan.md](docs/campaign-plan.md): the plan for the campaign.
+  Chapter 1 is built; chapter 2 is next.
 * [docs/ideas.md](docs/ideas.md): a grab-bag of everything we could add
   (modes, bots, replay value, presentation), with rough effort for each.
-* [docs/campaign-plan.md](docs/campaign-plan.md): a proposal for turning a
-  subset of those ideas into one cohesive game built around a campaign.
+  Nothing in it is committed to.
 
 ## Credits
 

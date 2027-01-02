@@ -1,9 +1,14 @@
 class_name Menu
 extends Node3D
-## All 3D menus: title screen, results, pause, options and the Experimental
-## Lab's list of prototypes. Everything is shot with the lasers, like the bots.
+## All 3D menus: title screen, the campaign's stages, the arcade modes,
+## results, pause, options and the Experimental Lab's list of prototypes.
+## Everything is shot with the lasers, like the bots.
 
 signal mode_chosen(mode: GameMode)
+signal stage_chosen(stage: Stage) ## A card on the campaign page, or NEXT on a stage's results.
+signal campaign_requested ## STAGES on a stage's results.
+## The last star has landed on a stage's results (at once, if there are none).
+signal stars_revealed(stars: int, new_best: bool)
 signal recenter_requested
 signal play_again_requested
 signal menu_requested
@@ -30,9 +35,35 @@ const TALLY_INTERVAL := 0.055
 const VOLUME_STEP := 0.1
 const QUIT_CONFIRM_TIME := 3.0 ## Seconds the QUIT button stays armed.
 const LAB_CARD_STEP := 0.36 ## Radians between the lab's cards, which curve around the player.
+const STAGE_COLUMNS := 3 ## The campaign's cards are laid out in rows of this many.
+# Stage results: when the first star lands, and how long after it each next one does.
+const STAR_AT := 0.55
+const STAR_STEP := 0.38
 
 var _modes: Array[GameMode] = []
+var _stages: Array[Stage] = []
 var _main: Node3D
+var _arcade: Node3D
+var _campaign: Node3D
+var _stage_results: Node3D
+var _campaign_button: Button3D
+var _campaign_total: Label3D
+var _stage_cards: Array[Button3D] = []
+var _stage_card_stars: Array[StarRow] = []
+var _sr_root: Node3D
+var _sr_title: Label3D
+var _sr_name: Label3D
+var _sr_detail: Label3D
+var _sr_hint: Label3D
+var _sr_stats: Label3D
+var _sr_stars: StarRow
+var _sr_next: Button3D
+var _sr_next_stage: Stage
+var _sr_t := 0.0
+var _sr_count := 0
+var _sr_landed := 0
+var _sr_done := false
+var _sr_new_best := false
 var _results: Node3D
 var _pause: Node3D
 var _options: Node3D
@@ -88,12 +119,22 @@ class VolumeRow:
 
 
 ## [param experiments]: one entry per lab prototype, with "title", "blurb"
-## and "color" (see Lab.menu_entries).
-func build(modes: Array[GameMode], experiments: Array[Dictionary] = []) -> void:
+## and "color" (see Lab.menu_entries). [param stages]: the campaign, in order.
+func build(modes: Array[GameMode], experiments: Array[Dictionary] = [], stages: Array[Stage] = []) -> void:
 	_modes = modes
+	_stages = stages
 	_main = Node3D.new()
 	_main.name = "Main"
 	add_child(_main)
+	_arcade = Node3D.new()
+	_arcade.name = "Arcade"
+	add_child(_arcade)
+	_campaign = Node3D.new()
+	_campaign.name = "Campaign"
+	add_child(_campaign)
+	_stage_results = Node3D.new()
+	_stage_results.name = "StageResults"
+	add_child(_stage_results)
 	_results = Node3D.new()
 	_results.name = "Results"
 	add_child(_results)
@@ -107,6 +148,9 @@ func build(modes: Array[GameMode], experiments: Array[Dictionary] = []) -> void:
 	_lab.name = "Lab"
 	add_child(_lab)
 	_build_main()
+	_build_arcade()
+	_build_campaign()
+	_build_stage_results()
 	_build_results()
 	_build_pause()
 	_build_options()
@@ -164,16 +208,15 @@ func _build_main() -> void:
 	tag.outline_size = 10
 	tag.outline_modulate = Color(0.0, 0.2, 0.4, 0.8)
 
-	# Mode buttons.
-	var xs: Array[float] = [-0.8, 0.0, 0.8]
-	for i in _modes.size():
-		var m := _modes[i]
-		var b := _button(_main, m.title, "", Vector2(0.72, 0.46), m.color, Vector3(xs[i], 1.42, -BUTTON_DIST), 84)
-		b.label.position.y = 0.09
-		b.sub_label.position.y = -0.07
-		b.pressed.connect(func(_b: Button3D) -> void: mode_chosen.emit(m))
-		_mode_buttons.append(b)
-	refresh_bests()
+	# The two ways to play.
+	_campaign_button = _button(_main, "CAMPAIGN", "", Vector2(1.1, 0.46), Palette.CYAN, Vector3(-0.6, 1.42, -BUTTON_DIST), 84)
+	_campaign_button.label.position.y = 0.09
+	_campaign_button.sub_label.position.y = -0.07
+	_campaign_button.pressed.connect(func(_b: Button3D) -> void: show_campaign())
+	var arcade := _button(_main, "ARCADE", "Blitz, Survival and Zen\nPlay for a high score", Vector2(1.1, 0.46), Palette.MAGENTA, Vector3(0.6, 1.42, -BUTTON_DIST), 84)
+	arcade.label.position.y = 0.09
+	arcade.sub_label.position.y = -0.07
+	arcade.pressed.connect(func(_b: Button3D) -> void: show_arcade())
 
 	var recenter := _button(_main, "RECENTER", "", Vector2(0.5, 0.15), Palette.PURPLE, Vector3(-0.56, 0.98, -BUTTON_DIST + 0.1), 40)
 	recenter.pressed.connect(func(_b: Button3D) -> void: recenter_requested.emit())
@@ -187,6 +230,88 @@ func _build_main() -> void:
 
 	_build_bestiary()
 	_build_instructions()
+
+
+## A wide banner above a page of cards, with a title and a line under it.
+func _page_header(page: Node3D, text: String, color: Color, height := 2.2) -> Label3D:
+	var head := Node3D.new()
+	_face_player(head, Vector3(0.0, height, -3.0))
+	page.add_child(head)
+	_panel(head, Vector2(2.7, 0.52), color, 0.9)
+	var title := _label(head, text, 150, GameFonts.title(), color.lerp(Color.WHITE, 0.82), Vector3(0.0, 0.06, 0.005))
+	title.outline_size = 26
+	title.outline_modulate = Color(color.r, color.g, color.b, 0.7)
+	return _label(head, "", 46, GameFonts.display(), color.lightened(0.25), Vector3(0.0, -0.15, 0.005))
+
+
+## The three score-attack modes.
+func _build_arcade() -> void:
+	_page_header(_arcade, "ARCADE", Palette.MAGENTA).text = "PLAY FOR A HIGH SCORE"
+	var xs: Array[float] = [-0.8, 0.0, 0.8]
+	for i in _modes.size():
+		var m := _modes[i]
+		var b := _button(_arcade, m.title, "", Vector2(0.72, 0.46), m.color, Vector3(xs[i], 1.42, -BUTTON_DIST), 84)
+		b.label.position.y = 0.09
+		b.sub_label.position.y = -0.07
+		b.pressed.connect(func(_b: Button3D) -> void: mode_chosen.emit(m))
+		_mode_buttons.append(b)
+	refresh_bests()
+	var back := _button(_arcade, "BACK", "", Vector2(0.5, 0.15), Palette.GREEN, Vector3(0.0, 0.9, -BUTTON_DIST + 0.15), 44)
+	back.pressed.connect(func(_b: Button3D) -> void: show_main())
+
+
+## The campaign: one card per stage, with its goal and the stars earned on it.
+func _build_campaign() -> void:
+	# Higher than the other pages' banners: there are two rows of cards under it.
+	_campaign_total = _page_header(_campaign, "CAMPAIGN", Palette.CYAN, 2.5)
+	var rows := ceili(float(_stages.size()) / float(STAGE_COLUMNS))
+	for i in _stages.size():
+		var stage := _stages[i]
+		var column := i % STAGE_COLUMNS
+		@warning_ignore("integer_division")
+		var row := i / STAGE_COLUMNS
+		var pos := Vector3((float(column) - float(STAGE_COLUMNS - 1) * 0.5) * 0.94, 1.68 - 0.6 * float(row), -BUTTON_DIST)
+		var card := _button(_campaign, stage.title, stage.briefing, Vector2(0.88, 0.54), stage.color, pos, 60)
+		card.name = "Stage%s" % stage.code()
+		card.label.position.y = 0.15
+		card.sub_label.position.y = -0.02
+		card.sub_label.font_size = 44
+		var number := _label(card, stage.code(), 40, GameFonts.display(), stage.color.lightened(0.4), Vector3(-0.37, 0.23, 0.004))
+		number.render_priority = 2
+		var stars := StarRow.new(0.045, 0.115)
+		stars.position = Vector3(0.0, -0.195, 0.006)
+		card.add_child(stars)
+		card.pressed.connect(func(_b: Button3D) -> void: stage_chosen.emit(stage))
+		_stage_cards.append(card)
+		_stage_card_stars.append(stars)
+	var back := _button(_campaign, "BACK", "", Vector2(0.5, 0.15), Palette.GREEN, Vector3(0.0, 1.68 - 0.6 * float(rows) + 0.18, -BUTTON_DIST + 0.15), 44)
+	back.pressed.connect(func(_b: Button3D) -> void: show_main())
+	refresh_campaign()
+
+
+## Results of a campaign stage: stars in place of a score and a rank.
+func _build_stage_results() -> void:
+	var root := Node3D.new()
+	_face_player(root, Vector3(0.0, 1.62, -BUTTON_DIST - 0.1))
+	_stage_results.add_child(root)
+	_sr_root = root
+	_panel(root, Vector2(1.7, 1.0), Palette.CYAN, 0.96)
+	_sr_title = _label(root, "STAGE CLEAR!", 90, GameFonts.title(), Palette.CYAN, Vector3(0.0, 0.38, 0.005))
+	_sr_name = _label(root, "", 44, GameFonts.display(), Color(0.9, 0.9, 1.0), Vector3(0.0, 0.28, 0.005))
+	_sr_stars = StarRow.new(0.125, 0.33)
+	_sr_stars.position = Vector3(0.0, 0.1, 0.01)
+	root.add_child(_sr_stars)
+	_sr_detail = _label(root, "", 110, GameFonts.title(), Color.WHITE, Vector3(0.0, -0.13, 0.005))
+	_sr_detail.outline_size = 18
+	_sr_detail.outline_modulate = Color(0.0, 0.6, 1.0, 0.6)
+	_sr_hint = _label(root, "", 46, GameFonts.display(), Palette.GOLD, Vector3(0.0, -0.27, 0.005))
+	_sr_stats = _label(root, "", 40, GameFonts.body(), Color(0.9, 0.9, 1.0), Vector3(0.0, -0.39, 0.005))
+	_sr_next = _button(_stage_results, "NEXT STAGE", "", Vector2(0.58, 0.17), Palette.GREEN, Vector3(-0.64, 0.92, -BUTTON_DIST + 0.15), 44)
+	_sr_next.pressed.connect(func(_b: Button3D) -> void: stage_chosen.emit(_sr_next_stage))
+	var retry := _button(_stage_results, "RETRY", "", Vector2(0.58, 0.17), Palette.CYAN, Vector3(0.0, 0.92, -BUTTON_DIST + 0.15), 44)
+	retry.pressed.connect(func(_b: Button3D) -> void: play_again_requested.emit())
+	var back := _button(_stage_results, "STAGES", "", Vector2(0.58, 0.17), Palette.PURPLE, Vector3(0.64, 0.92, -BUTTON_DIST + 0.15), 44)
+	back.pressed.connect(func(_b: Button3D) -> void: campaign_requested.emit())
 
 
 func _build_bestiary() -> void:
@@ -295,14 +420,7 @@ func _build_options() -> void:
 
 ## The Experimental Lab: one card per prototype, in an arc around the player.
 func _build_lab(experiments: Array[Dictionary]) -> void:
-	var head := Node3D.new()
-	_face_player(head, Vector3(0.0, 2.2, -3.0))
-	_lab.add_child(head)
-	_panel(head, Vector2(2.7, 0.52), Palette.ORANGE, 0.9)
-	var title := _label(head, "EXPERIMENTAL LAB", 150, GameFonts.title(), Color(1.0, 0.92, 0.8), Vector3(0.0, 0.06, 0.005))
-	title.outline_size = 26
-	title.outline_modulate = Color(1.0, 0.4, 0.05, 0.7)
-	_label(head, "PROTOTYPES     NOT THE REAL GAME     ANYTHING GOES", 46, GameFonts.display(), Palette.ORANGE.lightened(0.25), Vector3(0.0, -0.15, 0.005))
+	_page_header(_lab, "EXPERIMENTAL LAB", Palette.ORANGE).text = "PROTOTYPES     NOT THE REAL GAME     ANYTHING GOES"
 	for i in experiments.size():
 		var info := experiments[i]
 		var color: Color = info["color"]
@@ -397,11 +515,38 @@ func face_yaw(yaw: float) -> void:
 	rotation = Vector3(0.0, yaw, 0.0)
 
 
+## Stars and locks on the campaign's cards, and the total on the main menu.
+func refresh_campaign() -> void:
+	var total := "%d of %d stars" % [Campaign.stars_earned(), Campaign.stars_possible()]
+	_campaign_button.set_text("CAMPAIGN", "Chapter 1: %s\n%s" % [Campaign.chapter_title(1).capitalize(), total])
+	_campaign_total.text = "CHAPTER 1: %s     %s" % [Campaign.chapter_title(1), total.to_upper()]
+	for i in _stage_cards.size():
+		var stage := _stages[i]
+		var open := Campaign.is_open(stage)
+		var card := _stage_cards[i]
+		card.enabled = open
+		card.set_text(stage.title, stage.briefing if open else "LOCKED\nFinish stage %s first" % _stages[i - 1].code())
+		_stage_card_stars[i].visible = open
+		_stage_card_stars[i].show_stars(Save.stage_stars(stage.id))
+
+
 func show_main() -> void:
 	face_yaw(0.0)
 	_disarm_quit()
 	_show_only(_main)
+	refresh_campaign()
+
+
+func show_arcade() -> void:
+	face_yaw(0.0)
+	_show_only(_arcade)
 	refresh_bests()
+
+
+func show_campaign() -> void:
+	face_yaw(0.0)
+	refresh_campaign()
+	_show_only(_campaign)
 
 
 func show_lab() -> void:
@@ -449,13 +594,43 @@ func show_results(yaw: float, title: String, mode: GameMode, score: int, new_bes
 	_update_results(0.0)
 
 
+## [param stars]: 0 for a stage that was not completed, with [param title]
+## saying why. [param detail] is the big line: the measure, or how close it was.
+func show_stage_results(yaw: float, stage: Stage, title: String, stars: int, detail: String, new_best: bool, stats: String) -> void:
+	face_yaw(yaw)
+	_sr_title.text = title
+	_sr_title.modulate = stage.color.lightened(0.2) if stars > 0 else Palette.RED
+	_sr_name.text = "%s   %s" % [stage.code(), stage.title]
+	_sr_detail.text = detail
+	if stars <= 0:
+		_sr_hint.text = "TO PASS: %s" % stage.requirement_text(1)
+	elif stars < 3:
+		_sr_hint.text = "NEXT STAR: %s" % stage.requirement_text(stars + 1)
+	elif new_best:
+		_sr_hint.text = "NEW BEST!"
+	else:
+		_sr_hint.text = "BEST  %s" % stage.measure_text(Save.stage_best(stage.id))
+	_sr_stats.text = stats
+	# NEXT is there whenever the next stage is open, even after a failed retry.
+	var next := Campaign.next_after(stage)
+	_sr_next_stage = next if next and Campaign.is_open(next) else null
+	_sr_next.visible = _sr_next_stage != null
+	_sr_t = 0.0
+	_sr_count = stars
+	_sr_landed = 0
+	_sr_done = false
+	_sr_new_best = new_best
+	_show_only(_stage_results)
+	_update_stage_results(0.0)
+
+
 func hide_all() -> void:
 	_show_only(null)
 
 
 ## Shows one menu (or none) and replays its buttons' pop-in.
 func _show_only(group: Node3D) -> void:
-	for g: Node3D in [_main, _results, _pause, _options, _lab]:
+	for g: Node3D in [_main, _arcade, _campaign, _stage_results, _results, _pause, _options, _lab]:
 		_set_group(g, g == group)
 	if group:
 		_pop_buttons(group)
@@ -539,6 +714,39 @@ func _update_results(delta: float) -> void:
 	_result_rank.outline_modulate = Color(_res_rank_color, 0.4 * ra)
 
 
+## Stage results ceremony: the panel pops in, the stars land one at a time,
+## and the rest fades in once the last one is down.
+func _update_stage_results(delta: float) -> void:
+	_sr_t += delta
+	var x := clampf(_sr_t / 0.22, 0.0, 1.0) - 1.0
+	var s := maxf(0.001, 1.0 + 2.7 * x * x * x + 1.7 * x * x)
+	_sr_root.scale = Vector3(s, s, s)
+	for i in 3:
+		var since := _sr_t - (STAR_AT + STAR_STEP * float(i))
+		var lit := i < _sr_count and since >= 0.0
+		# Lands big, then settles.
+		_sr_stars.set_star(i, lit, 1.0 + 0.9 * exp(-since * 9.0) if lit else 1.0)
+		if lit and _sr_landed <= i:
+			_sr_landed = i + 1
+			Sfx.play(&"slam", -3.0, 0.9 + 0.16 * float(i))
+			if Fx.instance:
+				var n := _sr_root.global_transform.basis.z.normalized()
+				var at := _sr_stars.stars[i].global_position + n * 0.03
+				Fx.instance.ring(at, Palette.GOLD, 0.9, 0.4, n)
+				Fx.instance.spark(at, Palette.GOLD)
+	var settled := STAR_AT + STAR_STEP * float(maxi(_sr_count - 1, 0)) + 0.2
+	if _sr_t >= settled and not _sr_done:
+		_sr_done = true
+		stars_revealed.emit(_sr_count, _sr_new_best)
+	var a := clampf((_sr_t - settled) / 0.3, 0.0, 1.0)
+	_sr_detail.modulate = Color(1.0, 1.0, 1.0, clampf(_sr_t / 0.3, 0.0, 1.0))
+	var hint := Palette.GOLD
+	if _sr_new_best and _sr_count >= 3:
+		hint = Palette.GOLD.lerp(Color.WHITE, 0.5 + 0.5 * sin(_t * 8.0))
+	_sr_hint.modulate = Color(hint, a)
+	_sr_stats.modulate = Color(0.9, 0.9, 1.0, a)
+
+
 static func rank_color(rank: String) -> Color:
 	match rank:
 		"S":
@@ -582,3 +790,5 @@ func _process(delta: float) -> void:
 			bot.set_blink(blink)
 	if _results.visible:
 		_update_results(delta)
+	if _stage_results.visible:
+		_update_stage_results(delta)

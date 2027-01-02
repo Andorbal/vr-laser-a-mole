@@ -25,8 +25,14 @@ var subtitle := ""
 var color := Palette.CYAN
 var duration := 0.0 ## Seconds; 0 = no time limit.
 var lives := 0 ## 0 = no lives (escapes only break your combo).
-var ramp_time := 60.0 ## Seconds to reach full difficulty.
+var ramp_time := 60.0 ## Seconds to go from intensity_from to intensity_to.
+var intensity_from := 0.0 ## Difficulty at the start of a run...
+var intensity_to := 1.0 ## ...and after ramp_time.
 var fixed_intensity := -1.0 ## >= 0 locks the difficulty (Zen).
+## Chance of each special BotModel.Kind per spawn; the rest are normal bots.
+## Empty leaves the mix to the Director, which changes it as a run heats up.
+var odds: Dictionary = {}
+var rng_seed := 0 ## Non-zero makes the spawner's dice the same on every run.
 var bomb_penalty := 300 ## Points lost for shooting a bomb (when there are no lives).
 var allow_medics := false
 var allow_bombs := true
@@ -91,9 +97,8 @@ func intensity_at(elapsed: float) -> float:
 	if fixed_intensity >= 0.0:
 		return fixed_intensity
 	var k := elapsed / maxf(ramp_time, 1.0)
-	if k > 1.0:
-		k = 1.0 + minf((k - 1.0) * 0.4, 0.4)
-	return k
+	var over := minf((k - 1.0) * 0.4, 0.4) if k > 1.0 else 0.0
+	return lerpf(intensity_from, intensity_to, minf(k, 1.0)) + over
 
 
 ## Rank letter for a finished run, or "" for a mode that is not graded. An

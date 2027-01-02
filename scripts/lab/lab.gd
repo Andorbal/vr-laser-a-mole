@@ -10,6 +10,7 @@ extends Node3D
 ## To add a prototype, write an Experiment subclass and list it in _create().
 
 signal exit_requested
+signal completed(experiment: Experiment, value: float) ## See Experiment.completed.
 
 const EXIT_CONFIRM_TIME := 3.0 ## Seconds the EXIT button stays armed.
 const EXIT_HEIGHT := 0.34 ## Metres above the floor, whatever the player's height.
@@ -28,6 +29,9 @@ class Beam:
 var game: GameManager
 var experiments: Array[Experiment] = []
 var current: Experiment
+## The campaign stage the current prototype is running as, or null. The game
+## shows that stage's results at the end, so nothing here offers AGAIN.
+var stage: Stage
 var heat := 0.0 ## 0..1: how hot the arena glows (the game's combo heat).
 var display_main := "" ## Text for the screens on the blasters.
 var display_sub := ""
@@ -64,6 +68,7 @@ func setup(p_game: GameManager) -> void:
 		e.name = (e.get_script() as Script).get_global_name()
 		add_child(e)
 		e.build()
+		e.completed.connect(func(value: float) -> void: completed.emit(e, value))
 		_set_running(e, false)
 		experiments.append(e)
 	_watch_bots(game.bots)
@@ -79,9 +84,20 @@ func menu_entries() -> Array[Dictionary]:
 	return out
 
 
-func start(index: int) -> void:
+## Index of the boss fight, which the campaign uses for its finales.
+func boss_index() -> int:
+	for i in experiments.size():
+		if experiments[i] is LabBoss:
+			return i
+	return -1
+
+
+## [param p_stage]: the campaign stage this run is, if any (see [member stage]).
+func start(index: int, p_stage: Stage = null) -> void:
 	stop()
 	current = experiments[clampi(index, 0, experiments.size() - 1)]
+	stage = p_stage
+	current.set_stage(p_stage)
 	# The dome slides to the player's head height, so everything here does too.
 	position.y = game.dome.position.y
 	# Except EXIT, which sits just above the floor: for a short player the
@@ -113,6 +129,7 @@ func stop() -> void:
 	current.end()
 	_set_running(current, false)
 	current = null
+	stage = null
 	for orb in orbs:
 		orb.kill()
 	for b in _beams:
@@ -182,6 +199,8 @@ func active_orbs() -> Array[LabOrb]:
 ## Shows a big button in front of the player that calls [param action] when
 ## shot (AGAIN after a round ends, say). It hides itself once used.
 func show_again(text: String, action: Callable) -> void:
+	if stage:
+		return
 	_again.set_text(text)
 	_again_action = action
 	_again.visible = true
